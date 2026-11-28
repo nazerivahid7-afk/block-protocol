@@ -2,7 +2,7 @@ declare const Phaser: any;
 declare const supabase: any;
 
 const SUPABASE_URL = 'https://pcremuzjtfaaehurznug.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBjcmVtdXpqdGZhYWVodXJ6bnVnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ3MDA5NzAsImV4cCI6MjA5MDI3Njk3MH0.bP7X0rJ8mZ6kL9nQ2wV4tY1cR5sF8hN3jK6vM0pX2zA';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBjcmVtdXpqdGZhYWVodXJ6bnVnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NTIzMTgsImV4cCI6MjExMTQyODMxOH0.u3sVEnVwiEeVT29B_4LFHdNJ4ACrIl-c1hYvMVgxKbw';
 // NOTE: Keep your exact eyJ... key from your current main.ts on line 5 if already working!
 
 const sbClient = (SUPABASE_URL.startsWith('http') && typeof supabase !== 'undefined')
