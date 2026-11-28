@@ -225,15 +225,21 @@ class MenuScene extends Phaser.Scene {
 // ==========================================
 // 2. 1v1 MULTIPLAYER LOBBY SCENE
 // ==========================================
+// ==========================================
+// 2. 1v1 MULTIPLAYER LOBBY SCENE
+// ==========================================
 class LobbyScene extends Phaser.Scene {
   roomCode = '1024';
   statusTxt!: any;
   channel: any = null;
   playerId = 'P_' + Math.random().toString(36).substring(2, 7);
+  matched = false;
+  pingTimer: any = null;
 
   constructor() { super('LobbyScene'); }
 
   create() {
+    this.matched = false;
     const cx = this.scale.width / 2;
 
     this.add.text(cx, 40, '1v1 ARENA LOBBY', { fontFamily: 'monospace', fontSize: '22px', fontStyle: 'bold', color: '#c084fc' }).setOrigin(0.5);
@@ -274,44 +280,70 @@ class LobbyScene extends Phaser.Scene {
     });
   }
 
+  startMatch() {
+    if (this.matched) return;
+    this.matched = true;
+    if (this.pingTimer) clearInterval(this.pingTimer);
+    this.statusTxt.setText('OPPONENT FOUND! STARTING...').setColor('#22c55e');
+    this.time.delayedCall(500, () => {
+      this.scene.start('GameScene', {
+        mode: 'multiplayer',
+        isBot: false,
+        channel: this.channel,
+        playerId: this.playerId
+      });
+    });
+  }
+
   joinOnlineRoom() {
     if (!sbClient) {
       this.statusTxt.setText('Add Supabase CDN tag in index.html\nor play Practice vs AI Bot below!').setColor('#f43f5e');
       return;
     }
     this.cleanupChannel();
+    this.matched = false;
     this.statusTxt.setText(`Connecting to Room ${this.roomCode}...`).setColor('#facc15');
 
     this.channel = sbClient.channel(`room_${this.roomCode}`, {
-      config: { presence: { key: this.playerId } }
+      config: {
+        broadcast: { self: false },
+        presence: { key: this.playerId }
+      }
     });
 
+    // Dual-handshake: triggers match on either Broadcast ping OR Presence sync
     this.channel
-      .on('presence', { event: 'sync' }, () => {
-        const state = this.channel.presenceState();
-        const count = Object.keys(state).length;
-        if (count >= 2) {
-          this.statusTxt.setText('OPPONENT FOUND! STARTING...').setColor('#22c55e');
-          this.time.delayedCall(600, () => {
-            this.scene.start('GameScene', {
-              mode: 'multiplayer',
-              isBot: false,
-              channel: this.channel,
-              playerId: this.playerId
-            });
-          });
-        } else {
-          this.statusTxt.setText(`Waiting in Room ${this.roomCode} (1/2 players)...`).setColor('#38bdf8');
+      .on('broadcast', { event: 'lobby_ping' }, ({ payload }: any) => {
+        if (payload.sender !== this.playerId && !this.matched) {
+          this.channel.send({ type: 'broadcast', event: 'lobby_ping', payload: { sender: this.playerId } });
+          this.startMatch();
         }
       })
-      .subscribe(async (status: string) => {
+      .on('presence', { event: 'sync' }, () => {
+        const state = this.channel.presenceState();
+        if (Object.keys(state).length >= 2) this.startMatch();
+      })
+      .subscribe(async (status: string, err?: any) => {
         if (status === 'SUBSCRIBED') {
-          await this.channel.track({ online_at: new Date().toISOString() });
+          this.statusTxt.setText(`In Room ${this.roomCode} — Waiting for P2...`).setColor('#38bdf8');
+          await this.channel.track({ online_at: Date.now() });
+          this.channel.send({ type: 'broadcast', event: 'lobby_ping', payload: { sender: this.playerId } });
+          this.pingTimer = setInterval(() => {
+            if (!this.matched && this.channel) {
+              this.channel.send({ type: 'broadcast', event: 'lobby_ping', payload: { sender: this.playerId } });
+            }
+          }, 1500);
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          this.statusTxt.setText(`Connection Error (${status}).\nEnable Public Realtime in Supabase!`).setColor('#f43f5e');
         }
       });
   }
 
   cleanupChannel() {
+    if (this.pingTimer) {
+      clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
     if (this.channel && sbClient) {
       sbClient.removeChannel(this.channel);
       this.channel = null;
