@@ -3,7 +3,6 @@ declare const supabase: any;
 
 const SUPABASE_URL = 'https://pcremuzjtfaaehurznug.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBjcmVtdXpqdGZhYWVodXJ6bnVnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NTIzMTgsImV4cCI6MjExMTQyODMxOH0.u3sVEnVwiEeVT29B_4LFHdNJ4ACrIl-c1hYvMVgxKbw';
-// NOTE: Keep your exact eyJ... key from your current main.ts on line 5 if already working!
 
 const sbClient = (SUPABASE_URL.startsWith('http') && typeof supabase !== 'undefined')
   ? supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
@@ -30,7 +29,7 @@ const DEFAULT_SAVE: SaveData = {
   stars: {},
   unlocked: ['block_neon', 'frame_slate', 'trail_std'],
   equipped: { block: 'block_neon', frame: 'frame_slate', trail: 'trail_std' },
-  prefs: { ghost: true, grid: true, sensitivity: 0.85 },
+  prefs: { ghost: true, grid: true, sensitivity: 0.9 },
   friends: []
 };
 
@@ -53,6 +52,153 @@ function loadSave(): SaveData {
 
 function writeSave(data: SaveData) {
   localStorage.setItem('block_protocol_save', JSON.stringify(data));
+}
+
+// --- COLOR SHADING HELPER FOR 3D BEVELS ---
+function shadeColor(color: number, percent: number): number {
+  const r = Math.min(255, Math.max(0, ((color >> 16) & 0xff) + Math.round(255 * (percent / 100))));
+  const g = Math.min(255, Math.max(0, ((color >> 8) & 0xff) + Math.round(255 * (percent / 100))));
+  const b = Math.min(255, Math.max(0, (color & 0xff) + Math.round(255 * (percent / 100))));
+  return (r << 16) | (g << 8) | b;
+}
+
+// --- HD 3D BEVELED CELL RENDERER ---
+function draw3DCell(gfx: any, px: number, py: number, size: number, color: number, alpha = 1) {
+  const bevel = Math.max(2, Math.floor(size * 0.16));
+  const light = shadeColor(color, 36);
+  const dark = shadeColor(color, -42);
+  const core = shadeColor(color, 8);
+
+  // Base fill
+  gfx.fillStyle(color, alpha);
+  gfx.fillRoundedRect(px + 0.5, py + 0.5, size - 1, size - 1, 3);
+
+  // Top & Left 3D Bevel Highlight
+  gfx.fillStyle(light, alpha * 0.9);
+  gfx.fillTriangle(px, py, px + size, py, px + size - bevel, py + bevel);
+  gfx.fillTriangle(px, py, px + size - bevel, py + bevel, px + bevel, py + bevel);
+  gfx.fillTriangle(px, py, px + bevel, py + bevel, px + bevel, py + size - bevel);
+  gfx.fillTriangle(px, py, px + bevel, py + size - bevel, px, py + size);
+
+  // Bottom & Right 3D Bevel Shadow
+  gfx.fillStyle(dark, alpha * 0.95);
+  gfx.fillTriangle(px + size, py, px + size, py + size, px + size - bevel, py + size - bevel);
+  gfx.fillTriangle(px + size, py, px + size - bevel, py + size - bevel, px + size - bevel, py + bevel);
+  gfx.fillTriangle(px, py + size, px + size, py + size, px + size - bevel, py + size - bevel);
+  gfx.fillTriangle(px, py + size, px + size - bevel, py + size - bevel, px + bevel, py + size - bevel);
+
+  // Inner raised 3D face + specular glint
+  gfx.fillStyle(core, alpha);
+  gfx.fillRect(px + bevel, py + bevel, size - bevel * 2, size - bevel * 2);
+  gfx.fillStyle(0xffffff, alpha * 0.25);
+  gfx.fillRect(px + bevel + 1, py + bevel + 1, Math.max(2, (size - bevel * 2) * 0.45), 2);
+}
+
+// --- LIVE 3D CYBER-GRID & FLOATING TETROMINO BACKDROP ---
+class LiveCyberBackdrop {
+  gfx: any;
+  time = 0;
+  floaters: { x: number; y: number; speed: number; rot: number; rotSpeed: number; key: string; scale: number }[] = [];
+  particles: { x: number; y: number; r: number; vy: number; alpha: number; color: number }[] = [];
+
+  constructor(scene: any, interactiveMenu = false) {
+    this.gfx = scene.add.graphics().setDepth(-10);
+    const w = scene.scale.width;
+    const h = scene.scale.height;
+    const keys = ['I', 'J', 'L', 'O', 'S', 'T', 'Z'];
+
+    const floaterCount = interactiveMenu ? 9 : 4;
+    for (let i = 0; i < floaterCount; i++) {
+      this.floaters.push({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        speed: 14 + Math.random() * 22,
+        rot: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() - 0.5) * 0.6,
+        key: keys[i % keys.length],
+        scale: interactiveMenu ? 0.55 + Math.random() * 0.45 : 0.4
+      });
+    }
+
+    const colors = [0x00f0f0, 0xa855f7, 0x3b82f6, 0xfacc15];
+    for (let i = 0; i < 24; i++) {
+      this.particles.push({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        r: 1 + Math.random() * 2.2,
+        vy: 10 + Math.random() * 25,
+        alpha: 0.15 + Math.random() * 0.4,
+        color: colors[i % colors.length]
+      });
+    }
+  }
+
+  update(delta: number, w: number, h: number) {
+    const dt = delta / 1000;
+    this.time += dt;
+    this.gfx.clear();
+
+    // Deep atmospheric gradient bands
+    this.gfx.fillStyle(0x070a10, 1).fillRect(0, 0, w, h);
+    this.gfx.fillStyle(0x0f172a, 0.55).fillRect(0, h * 0.52, w, h * 0.48);
+
+    // 3D Perspective Floor Grid (bottom 45% of screen)
+    const horizonY = h * 0.55;
+    const vanishX = w * 0.5;
+    this.gfx.lineStyle(1, 0x00f0f0, 0.12);
+
+    // Radiating perspective rays
+    for (let i = -8; i <= 8; i++) {
+      const topX = vanishX + i * 26;
+      const botX = vanishX + i * 95;
+      this.gfx.lineBetween(topX, horizonY, botX, h);
+    }
+
+    // Scrolling horizontal depth lines
+    const scroll = (this.time * 0.55) % 1;
+    for (let row = 0; row < 10; row++) {
+      const t = (row + scroll) / 10;
+      const y = horizonY + Math.pow(t, 1.85) * (h - horizonY);
+      this.gfx.lineStyle(1, 0x38bdf8, 0.05 + t * 0.16);
+      this.gfx.lineBetween(0, y, w, y);
+    }
+
+    // Horizon glow beam
+    this.gfx.lineStyle(2, 0x00f0f0, 0.22);
+    this.gfx.lineBetween(0, horizonY, w, horizonY);
+
+    // Ambient floating particles
+    for (const p of this.particles) {
+      p.y -= p.vy * dt;
+      if (p.y < -10) {
+        p.y = h + 10;
+        p.x = Math.random() * w;
+      }
+      this.gfx.fillStyle(p.color, p.alpha);
+      this.gfx.fillCircle(p.x, p.y, p.r);
+    }
+
+    // Floating 3D-shaded background tetrominoes
+    for (const f of this.floaters) {
+      f.y -= f.speed * dt;
+      f.rot += f.rotSpeed * dt;
+      if (f.y < -80) {
+        f.y = h + 80;
+        f.x = Math.random() * w;
+      }
+      const def = SHAPES[f.key];
+      if (!def) continue;
+      const sz = Math.round(16 * f.scale);
+      const bobX = Math.sin(this.time * 1.4 + f.y * 0.01) * 12;
+      for (let r = 0; r < def.matrix.length; r++) {
+        for (let c = 0; c < def.matrix[r].length; c++) {
+          if (def.matrix[r][c]) {
+            draw3DCell(this.gfx, f.x + bobX + c * sz, f.y + r * sz, sz, def.color, 0.16);
+          }
+        }
+      }
+    }
+  }
 }
 
 // --- CATALOG & CAMPAIGN DEFINITIONS ---
@@ -177,6 +323,7 @@ class ArcadeSynth {
 
 const synth = new ArcadeSynth();
 
+// --- 3D ELEVATED ARCADE BUTTON ---
 function makeButton(
   scene: any,
   x: number,
@@ -190,8 +337,17 @@ function makeButton(
   fontSize = '14px'
 ) {
   const g = scene.add.graphics();
-  g.fillStyle(bg, 1).fillRoundedRect(x - w / 2, y - h / 2, w, h, 8);
-  g.lineStyle(2, 0xffffff, 0.2).strokeRoundedRect(x - w / 2, y - h / 2, w, h, 8);
+  const darkLip = shadeColor(bg, -45);
+  const topHighlight = shadeColor(bg, 25);
+
+  // 3D bottom lip & drop shadow
+  g.fillStyle(0x000000, 0.45).fillRoundedRect(x - w / 2 + 2, y - h / 2 + 6, w, h, 9);
+  g.fillStyle(darkLip, 1).fillRoundedRect(x - w / 2, y - h / 2 + 4, w, h, 9);
+  // Main 3D button face
+  g.fillStyle(bg, 1).fillRoundedRect(x - w / 2, y - h / 2, w, h, 9);
+  // Top specular rim
+  g.lineStyle(1.5, topHighlight, 0.65).strokeRoundedRect(x - w / 2, y - h / 2, w, h, 9);
+
   const txt = scene.add.text(x, y, label, {
     fontFamily: 'monospace', fontSize, fontStyle: 'bold', color: textColor, align: 'center'
   }).setOrigin(0.5);
@@ -207,53 +363,81 @@ function makeButton(
 }
 
 // ==========================================
-// 1. MAIN MENU SCENE
+// 1. 3D ANIMATED MAIN MENU SCENE
 // ==========================================
 class MenuScene extends Phaser.Scene {
+  backdrop!: LiveCyberBackdrop;
+  titleFront!: any;
+  titleDepth!: any;
+
   constructor() { super('MenuScene'); }
 
   create() {
     const save = loadSave();
     const cx = this.scale.width / 2;
+    this.backdrop = new LiveCyberBackdrop(this, true);
 
-    this.add.text(20, 20, `GOLD: ${save.gold}`, { fontFamily: 'monospace', fontSize: '15px', fontStyle: 'bold', color: '#facc15' });
-    this.add.text(this.scale.width - 20, 20, `DIAMONDS: ${save.diamonds}`, { fontFamily: 'monospace', fontSize: '15px', fontStyle: 'bold', color: '#38bdf8' }).setOrigin(1, 0);
+    // Top Currency HUD Glass Pill
+    const hud = this.add.graphics();
+    hud.fillStyle(0x0f172a, 0.78).fillRoundedRect(14, 12, this.scale.width - 28, 36, 10);
+    hud.lineStyle(1, 0x38bdf8, 0.3).strokeRoundedRect(14, 12, this.scale.width - 28, 36, 10);
 
-    this.add.text(cx, 115, 'BLOCK\nPROTOCOL', {
-      fontFamily: 'monospace', fontSize: '42px', fontStyle: 'bold', color: '#00f0f0', align: 'center',
-      stroke: '#1e293b', strokeThickness: 6
+    this.add.text(26, 22, `GOLD: ${save.gold}`, { fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#facc15' });
+    this.add.text(this.scale.width - 26, 22, `DIAMONDS: ${save.diamonds}`, { fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#38bdf8' }).setOrigin(1, 0);
+
+    // 3D Extruded Title Logo
+    this.titleDepth = this.add.text(cx + 4, 118, 'BLOCK\nPROTOCOL', {
+      fontFamily: 'monospace', fontSize: '42px', fontStyle: 'bold', color: '#0284c7', align: 'center'
     }).setOrigin(0.5);
+
+    this.titleFront = this.add.text(cx, 113, 'BLOCK\nPROTOCOL', {
+      fontFamily: 'monospace', fontSize: '42px', fontStyle: 'bold', color: '#00f0f0', align: 'center',
+      stroke: '#090d16', strokeThickness: 5
+    }).setOrigin(0.5);
+
+    this.tweens.add({
+      targets: [this.titleFront, this.titleDepth],
+      y: '-=6',
+      duration: 1800,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut'
+    });
 
     const totalStars = Object.values(save.stars).reduce((a, b) => a + b, 0);
-    this.add.text(cx, 190, `CAMPAIGN STARS: ${totalStars}/${STAGES.length * 3}  |  FRIENDS: ${save.friends.length}`, {
-      fontFamily: 'monospace', fontSize: '12px', color: '#94a3b8'
+    this.add.text(cx, 188, `CAMPAIGN STARS: ${totalStars}/${STAGES.length * 3}  •  FRIENDS: ${save.friends.length}`, {
+      fontFamily: 'monospace', fontSize: '11px', color: '#cbd5e1', backgroundColor: '#0f172a', padding: { x: 8, y: 4 }
     }).setOrigin(0.5);
 
-    makeButton(this, cx, 255, 250, 48, 'CAMPAIGN MODE', 0x2563eb, '#ffffff', () => {
+    makeButton(this, cx, 252, 256, 48, 'CAMPAIGN MODE', 0x2563eb, '#ffffff', () => {
       this.scene.start('CampaignScene');
     });
 
-    makeButton(this, cx, 315, 250, 48, 'ENDLESS GRIND', 0x059669, '#ffffff', () => {
+    makeButton(this, cx, 314, 256, 48, 'ENDLESS GRIND', 0x059669, '#ffffff', () => {
       this.scene.start('GameScene', { mode: 'endless' });
     });
 
-    makeButton(this, cx, 375, 250, 48, 'MULTIPLAYER (1v1 DUEL)', 0x7c3aed, '#ffffff', () => {
+    makeButton(this, cx, 376, 256, 48, 'MULTIPLAYER (1v1 DUEL)', 0x7c3aed, '#ffffff', () => {
       this.scene.start('LobbyScene');
     });
 
-    makeButton(this, cx, 435, 250, 48, 'CUSTOMIZATION SHOP', 0xd97706, '#ffffff', () => {
+    makeButton(this, cx, 438, 256, 48, 'CUSTOMIZATION SHOP', 0xd97706, '#ffffff', () => {
       this.scene.start('ShopScene');
     });
 
-    makeButton(this, cx, 495, 250, 44, 'PREFERENCES & CONTROLS', 0x334155, '#e2e8f0', () => {
+    makeButton(this, cx, 500, 256, 44, 'PREFERENCES & CONTROLS', 0x334155, '#e2e8f0', () => {
       this.scene.start('PrefsScene');
     });
 
     const muteLabel = synth.muted ? 'AUDIO: MUTED' : 'AUDIO: ON';
-    makeButton(this, cx, 555, 160, 36, muteLabel, 0x1e293b, '#94a3b8', () => {
+    makeButton(this, cx, 560, 165, 36, muteLabel, 0x1e293b, '#94a3b8', () => {
       synth.muted = !synth.muted;
       this.scene.restart();
     });
+  }
+
+  update(_: number, delta: number) {
+    this.backdrop.update(delta, this.scale.width, this.scale.height);
   }
 }
 
@@ -261,6 +445,7 @@ class MenuScene extends Phaser.Scene {
 // 2. 1v1 MULTIPLAYER LOBBY SCENE
 // ==========================================
 class LobbyScene extends Phaser.Scene {
+  backdrop!: LiveCyberBackdrop;
   roomCode = '1024';
   statusTxt!: any;
   channel: any = null;
@@ -273,6 +458,7 @@ class LobbyScene extends Phaser.Scene {
 
   create() {
     this.matched = false;
+    this.backdrop = new LiveCyberBackdrop(this, false);
     const cx = this.scale.width / 2;
 
     this.add.text(cx, 38, '1v1 ARENA LOBBY', { fontFamily: 'monospace', fontSize: '22px', fontStyle: 'bold', color: '#c084fc' }).setOrigin(0.5);
@@ -309,13 +495,17 @@ class LobbyScene extends Phaser.Scene {
     });
 
     this.add.text(cx, 472, 'DUEL RULES:\n• 2+ Lines or 3x Combo sends Garbage\n• Winner earns +100 GOLD & +2 DIA', {
-      fontFamily: 'monospace', fontSize: '12px', color: '#94a3b8', align: 'center', lineSpacing: 5
+      fontFamily: 'monospace', fontSize: '12px', color: '#cbd5e1', align: 'center', lineSpacing: 5
     }).setOrigin(0.5);
 
     makeButton(this, cx, 565, 180, 42, '< BACK TO MENU', 0x334155, '#ffffff', () => {
       this.cleanupChannel();
       this.scene.start('MenuScene');
     });
+  }
+
+  update(_: number, delta: number) {
+    this.backdrop.update(delta, this.scale.width, this.scale.height);
   }
 
   startMatch(oppId?: string) {
@@ -399,11 +589,13 @@ class LobbyScene extends Phaser.Scene {
 // 3. CAMPAIGN STAGE SELECT SCENE
 // ==========================================
 class CampaignScene extends Phaser.Scene {
+  backdrop!: LiveCyberBackdrop;
   constructor() { super('CampaignScene'); }
 
   create() {
     const save = loadSave();
     const cx = this.scale.width / 2;
+    this.backdrop = new LiveCyberBackdrop(this, false);
 
     this.add.text(cx, 35, 'CAMPAIGN STAGES', { fontFamily: 'monospace', fontSize: '22px', fontStyle: 'bold', color: '#00f0f0' }).setOrigin(0.5);
 
@@ -423,17 +615,23 @@ class CampaignScene extends Phaser.Scene {
       this.scene.start('MenuScene');
     });
   }
+
+  update(_: number, delta: number) {
+    this.backdrop.update(delta, this.scale.width, this.scale.height);
+  }
 }
 
 // ==========================================
 // 4. DUAL-CURRENCY CUSTOMIZATION SHOP
 // ==========================================
 class ShopScene extends Phaser.Scene {
+  backdrop!: LiveCyberBackdrop;
   constructor() { super('ShopScene'); }
 
   create() {
     const save = loadSave();
     const cx = this.scale.width / 2;
+    this.backdrop = new LiveCyberBackdrop(this, false);
 
     this.add.text(cx, 26, 'CUSTOMIZATION SHOP', { fontFamily: 'monospace', fontSize: '20px', fontStyle: 'bold', color: '#facc15' }).setOrigin(0.5);
     this.add.text(cx, 52, `GOLD: ${save.gold}   |   DIAMONDS: ${save.diamonds}`, { fontFamily: 'monospace', fontSize: '13px', color: '#e2e8f0' }).setOrigin(0.5);
@@ -489,53 +687,64 @@ class ShopScene extends Phaser.Scene {
       this.scene.start('MenuScene');
     });
   }
+
+  update(_: number, delta: number) {
+    this.backdrop.update(delta, this.scale.width, this.scale.height);
+  }
 }
 
 // ==========================================
 // 5. PREFERENCES & CONTROLS SCENE
 // ==========================================
 class PrefsScene extends Phaser.Scene {
+  backdrop!: LiveCyberBackdrop;
   constructor() { super('PrefsScene'); }
 
   create() {
     const save = loadSave();
     const cx = this.scale.width / 2;
+    this.backdrop = new LiveCyberBackdrop(this, false);
 
     this.add.text(cx, 45, 'PLAYER PREFERENCES', { fontFamily: 'monospace', fontSize: '20px', fontStyle: 'bold', color: '#00f0f0' }).setOrigin(0.5);
 
-    makeButton(this, cx, 140, 280, 50, `GHOST PIECE: ${save.prefs.ghost ? 'ON' : 'OFF'}`, 0x1e293b, '#ffffff', () => {
+    makeButton(this, cx, 130, 280, 48, `GHOST PIECE: ${save.prefs.ghost ? 'ON' : 'OFF'}`, 0x1e293b, '#ffffff', () => {
       save.prefs.ghost = !save.prefs.ghost;
       writeSave(save);
       this.scene.restart();
     });
 
-    makeButton(this, cx, 210, 280, 50, `BOARD GRID LINES: ${save.prefs.grid ? 'ON' : 'OFF'}`, 0x1e293b, '#ffffff', () => {
+    makeButton(this, cx, 194, 280, 48, `BOARD GRID LINES: ${save.prefs.grid ? 'ON' : 'OFF'}`, 0x1e293b, '#ffffff', () => {
       save.prefs.grid = !save.prefs.grid;
       writeSave(save);
       this.scene.restart();
     });
 
-    const sensLabel = save.prefs.sensitivity <= 0.7 ? 'HIGH (FAST)' : save.prefs.sensitivity >= 1.0 ? 'LOW (PRECISE)' : 'NORMAL';
-    makeButton(this, cx, 280, 280, 50, `SWIPE SENSITIVITY: ${sensLabel}`, 0x1e293b, '#ffffff', () => {
-      save.prefs.sensitivity = save.prefs.sensitivity === 0.85 ? 0.65 : save.prefs.sensitivity === 0.65 ? 1.05 : 0.85;
+    const sensLabel = save.prefs.sensitivity <= 0.75 ? 'HIGH (FAST)' : save.prefs.sensitivity >= 1.05 ? 'LOW (PRECISE)' : 'NORMAL';
+    makeButton(this, cx, 258, 280, 48, `HORIZONTAL SENS: ${sensLabel}`, 0x1e293b, '#ffffff', () => {
+      save.prefs.sensitivity = save.prefs.sensitivity === 0.9 ? 0.72 : save.prefs.sensitivity === 0.72 ? 1.1 : 0.9;
       writeSave(save);
       this.scene.restart();
     });
 
-    this.add.text(cx, 385, 'TOUCH CONTROLS:\n• Tap Frame: Rotate\n• Double Tap: Hold Piece\n• Drag Left/Right: Move\n• Slow Drag Down: Soft Drop\n• Fast Flick Down: Hard Drop', {
-      fontFamily: 'monospace', fontSize: '13px', color: '#94a3b8', lineSpacing: 6
+    this.add.text(cx, 395, 'CALIBRATED TOUCH CONTROLS:\n• Tap Anywhere: Rotate Piece\n• [ HOLD ] Button: Swap Hold Piece\n• Drag Left/Right: Axis-Locked Move\n• Steady Drag Down: Controlled Soft Drop\n• Fast Flick Down: Straight Hard Drop\n• 1.0s Floor Delay: Slide & Spin to Tuck!', {
+      fontFamily: 'monospace', fontSize: '12px', color: '#cbd5e1', lineSpacing: 6
     }).setOrigin(0.5);
 
-    makeButton(this, cx, 560, 180, 44, '< BACK TO MENU', 0x334155, '#ffffff', () => {
+    makeButton(this, cx, 565, 180, 44, '< BACK TO MENU', 0x334155, '#ffffff', () => {
       this.scene.start('MenuScene');
     });
+  }
+
+  update(_: number, delta: number) {
+    this.backdrop.update(delta, this.scale.width, this.scale.height);
   }
 }
 
 // ==========================================
-// 6. CORE GAMEPLAY SCENE (CAMPAIGN, ENDLESS & 1v1 PVP)
+// 6. CORE GAMEPLAY SCENE (HD 3D, 1s LOCK DELAY, AXIS-LOCKED CONTROLS)
 // ==========================================
 class GameScene extends Phaser.Scene {
+  backdrop!: LiveCyberBackdrop;
   save!: SaveData;
   mode: 'endless' | 'campaign' | 'multiplayer' = 'endless';
   stage?: StageDef;
@@ -550,7 +759,6 @@ class GameScene extends Phaser.Scene {
   myRematchReady = false;
   oppRematchReady = false;
   rematchStatusTxt: any = null;
-  postMatchObjects: any[] = [];
 
   board!: (CellData | null)[][];
   offsetX!: number;
@@ -567,9 +775,18 @@ class GameScene extends Phaser.Scene {
   currColor!: number;
   currX = 0;
   currY = 0;
+
+  // Gravity & 1.0-Second Floor Lock Delay
   dropTimer = 0;
   dropInterval = 680;
   softDropping = false;
+  lockDelayTimer = 0;
+  readonly LOCK_DELAY_MS = 1000;
+  lockMoveResets = 0;
+  readonly MAX_LOCK_RESETS = 15;
+
+  // Axis-Locking Gesture State
+  gestureAxis: 'NONE' | 'H' | 'V' = 'NONE';
   gameOver = false;
 
   freezeTimer = 0;
@@ -582,6 +799,8 @@ class GameScene extends Phaser.Scene {
   topText!: any;
   statusText!: any;
   bannerText!: any;
+  holdBtnTxt!: any;
+  holdBtnGfx!: any;
 
   constructor() { super('GameScene'); }
 
@@ -595,20 +814,24 @@ class GameScene extends Phaser.Scene {
   }
 
   create() {
+    this.backdrop = new LiveCyberBackdrop(this, false);
     this.save = loadSave();
     this.board = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
     this.offsetX = (this.scale.width - COLS * CELL) / 2;
-    this.offsetY = 115;
+    this.offsetY = 126;
     this.linesCleared = 0;
     this.elapsedSec = 0;
     this.combo = 0;
     this.holdKey = null;
     this.canHold = true;
     this.gameOver = false;
+    this.softDropping = false;
+    this.gestureAxis = 'NONE';
+    this.lockDelayTimer = 0;
+    this.lockMoveResets = 0;
     this.myRematchReady = false;
     this.oppRematchReady = false;
     this.rematchStatusTxt = null;
-    this.postMatchObjects = [];
     this.freezeTimer = this.fogTimer = this.invertTimer = 0;
     this.nextIsOmniDot = false;
     this.botAttackTimer = 0;
@@ -624,18 +847,38 @@ class GameScene extends Phaser.Scene {
     this.uiGfx = this.add.graphics();
     this.boardGfx = this.add.graphics();
 
-    this.add.text(this.offsetX, 16, 'HOLD', { fontFamily: 'monospace', fontSize: '12px', color: '#94a3b8' });
-    this.add.text(this.offsetX + COLS * CELL - 32, 16, 'NEXT', { fontFamily: 'monospace', fontSize: '12px', color: '#94a3b8' });
+    // Top-Left Hold Label + Compact Tactical Hold Button
+    this.add.text(this.offsetX + 27, 14, 'HOLD', { fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#94a3b8' }).setOrigin(0.5, 0);
 
-    this.topText = this.add.text(this.scale.width / 2, 36, '', {
+    const holdBtn = makeButton(
+      this,
+      this.offsetX + 27,
+      96,
+      54,
+      22,
+      'HOLD',
+      0x1e293b,
+      '#00f0f0',
+      () => {
+        if (!this.gameOver) this.holdPiece();
+      },
+      '10px'
+    );
+    this.holdBtnGfx = holdBtn.g;
+    this.holdBtnTxt = holdBtn.txt;
+
+    // Top-Right Next Label
+    this.add.text(this.offsetX + COLS * CELL - 27, 14, 'NEXT', { fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#94a3b8' }).setOrigin(0.5, 0);
+
+    this.topText = this.add.text(this.scale.width / 2, 34, '', {
       fontFamily: 'monospace', fontSize: '15px', fontStyle: 'bold', color: '#facc15'
     }).setOrigin(0.5);
 
-    this.statusText = this.add.text(this.scale.width / 2, 62, 'READY', {
+    this.statusText = this.add.text(this.scale.width / 2, 58, 'READY', {
       fontFamily: 'monospace', fontSize: '12px', color: '#38bdf8'
     }).setOrigin(0.5);
 
-    const exitBtn = this.add.text(this.scale.width / 2, 86, '[ EXIT ]', {
+    const exitBtn = this.add.text(this.scale.width / 2, 84, '[ EXIT ]', {
       fontFamily: 'monospace', fontSize: '12px', color: '#f43f5e'
     }).setOrigin(0.5).setInteractive({ useHandCursor: true });
     exitBtn.on('pointerdown', (_p: any, _lx: number, _ly: number, ev: any) => {
@@ -650,7 +893,6 @@ class GameScene extends Phaser.Scene {
     }).setOrigin(0.5).setAlpha(0).setDepth(15);
 
     if (this.mode === 'multiplayer' && this.channel) {
-      // Remove stale listeners if restarting for a rematch
       this.channel.unsubscribe();
       this.channel = sbClient.channel(this.channel.topic, {
         config: { broadcast: { self: false } }
@@ -786,7 +1028,6 @@ class GameScene extends Phaser.Scene {
       writeSave(this.save);
       this.cameras.main.flash(350, 250, 204, 21);
 
-      // Multi-burst Victory Fireworks
       [0, 350, 700].forEach((delay, i) => {
         this.time.delayedCall(delay, () => {
           const px = cx + (i === 0 ? 0 : i === 1 ? -85 : 85);
@@ -807,18 +1048,15 @@ class GameScene extends Phaser.Scene {
       this.cameras.main.flash(350, 244, 63, 94);
     }
 
-    // Darken Screen Backdrop
     const dim = this.add.graphics().setDepth(25);
     dim.fillStyle(0x05070a, 0.84).fillRect(0, 0, this.scale.width, this.scale.height);
 
-    // Center Arena Result Card
     const cardW = 324;
     const cardH = 430;
     const card = this.add.graphics().setDepth(26);
     card.fillStyle(0x0f172a, 0.98).fillRoundedRect(cx - cardW / 2, cy - cardH / 2 + 10, cardW, cardH, 16);
     card.lineStyle(3, didWin ? 0xfacc15 : 0xf43f5e, 1).strokeRoundedRect(cx - cardW / 2, cy - cardH / 2 + 10, cardW, cardH, 16);
 
-    // Big Pop-Up Title ("YOU WIN!" vs "YOU LOSE")
     const titleTxt = this.add.text(cx, cy - 165, didWin ? 'YOU WIN!' : 'YOU LOSE', {
       fontFamily: 'monospace',
       fontSize: '42px',
@@ -835,7 +1073,6 @@ class GameScene extends Phaser.Scene {
       ease: 'Back.easeOut'
     });
 
-    // Sub-header & Rewards / Stats
     const subStr = didWin
       ? `VICTORY vs ${this.opponentId}\n+100 GOLD   |   +2 DIAMONDS`
       : `DEFEATED BY ${this.opponentId}\nBETTER LUCK NEXT ROUND!`;
@@ -854,7 +1091,6 @@ class GameScene extends Phaser.Scene {
       color: '#94a3b8'
     }).setOrigin(0.5).setDepth(30);
 
-    // Quick Message / Emote Strip
     this.add.text(cx, cy - 42, 'SEND QUICK MESSAGE:', {
       fontFamily: 'monospace',
       fontSize: '10px',
@@ -879,7 +1115,6 @@ class GameScene extends Phaser.Scene {
       btn.zone.setDepth(32);
     });
 
-    // Live Rematch Status Line
     this.rematchStatusTxt = this.add.text(cx, cy + 20, 'READY FOR ANOTHER ROUND?', {
       fontFamily: 'monospace',
       fontSize: '11px',
@@ -887,7 +1122,6 @@ class GameScene extends Phaser.Scene {
       color: '#94a3b8'
     }).setOrigin(0.5).setDepth(30);
 
-    // REMATCH BUTTON
     const rematchBtn = makeButton(this, cx, cy + 56, 260, 44, 'REMATCH', 0x7c3aed, '#ffffff', () => {
       if (this.myRematchReady) return;
       this.myRematchReady = true;
@@ -908,7 +1142,6 @@ class GameScene extends Phaser.Scene {
     rematchBtn.txt.setDepth(31);
     rematchBtn.zone.setDepth(32);
 
-    // ADD FRIEND BUTTON
     const alreadyFriend = this.save.friends.includes(this.opponentId);
     const friendLabel = alreadyFriend ? `FRIEND ADDED (${this.opponentId}) ✓` : `ADD FRIEND (${this.opponentId})`;
     const friendBtn = makeButton(
@@ -941,7 +1174,6 @@ class GameScene extends Phaser.Scene {
     friendBtn.txt.setDepth(31);
     friendBtn.zone.setDepth(32);
 
-    // EXIT BUTTON
     const exitModalBtn = makeButton(this, cx, cy + 166, 260, 40, 'EXIT TO MENU', 0x334155, '#f8fafc', () => {
       this.leaveMultiplayer();
       this.scene.start('MenuScene');
@@ -968,6 +1200,12 @@ class GameScene extends Phaser.Scene {
   }
 
   spawnPiece(forcedKey: string | null = null) {
+    // Prevent soft-drop carry-over onto the newly spawned piece
+    this.softDropping = false;
+    this.gestureAxis = 'NONE';
+    this.lockDelayTimer = 0;
+    this.lockMoveResets = 0;
+
     if (forcedKey) this.currKey = forcedKey;
     else if (this.nextIsOmniDot) {
       this.currKey = 'DOT';
@@ -985,9 +1223,27 @@ class GameScene extends Phaser.Scene {
     this.currX = Math.floor(COLS / 2) - Math.ceil(this.currMatrix[0].length / 2);
     this.currY = 0;
     this.canHold = true;
+    this.updateHoldButtonVisual();
 
     if (this.collides(this.currX, this.currY, this.currMatrix)) {
       this.handleTopOut();
+    }
+  }
+
+  updateHoldButtonVisual() {
+    if (!this.holdBtnTxt) return;
+    if (this.canHold && this.currKey !== 'DOT') {
+      this.holdBtnTxt.setColor('#00f0f0').setAlpha(1);
+    } else {
+      this.holdBtnTxt.setColor('#475569').setAlpha(0.6);
+    }
+  }
+
+  // Resets the 1-second floor lock timer when sliding or rotating on the ground
+  registerFloorAdjustment() {
+    if (this.collides(this.currX, this.currY + 1, this.currMatrix) && this.lockMoveResets < this.MAX_LOCK_RESETS) {
+      this.lockDelayTimer = 0;
+      this.lockMoveResets++;
     }
   }
 
@@ -1012,8 +1268,13 @@ class GameScene extends Phaser.Scene {
     }
   }
 
+  // --- AXIS-LOCKED PRECISION GESTURE CONTROLLER ---
   setupGestures() {
-    let startX = 0, startY = 0, lastMoveX = 0, startTime = 0, lastTapTime = 0, moved = false;
+    let startX = 0;
+    let startY = 0;
+    let lastMoveX = 0;
+    let startTime = 0;
+    let pointerActive = false;
 
     this.input.on('pointerdown', (p: any) => {
       if (this.gameOver) return;
@@ -1021,52 +1282,78 @@ class GameScene extends Phaser.Scene {
       startX = lastMoveX = p.x;
       startY = p.y;
       startTime = p.time;
-      moved = false;
+      this.gestureAxis = 'NONE';
+      this.softDropping = false;
+      pointerActive = true;
     });
 
     this.input.on('pointermove', (p: any) => {
-      if (!p.isDown || this.gameOver) return;
-      const dx = p.x - lastMoveX;
-      const dy = p.y - startY;
+      if (!p.isDown || !pointerActive || this.gameOver) return;
+      const totalDx = p.x - startX;
+      const totalDy = p.y - startY;
 
-      if (Math.abs(dx) >= CELL * this.save.prefs.sensitivity) {
-        const invertMult = this.invertTimer > 0 ? -1 : 1;
-        const step = Math.sign(dx) * invertMult;
-        if (!this.collides(this.currX + step, this.currY, this.currMatrix)) {
-          this.currX += step;
-          synth.sfxMove();
+      // 1. Determine axis lock after passing 14px deadzone
+      if (this.gestureAxis === 'NONE') {
+        if (Math.abs(totalDx) >= 14 || Math.abs(totalDy) >= 14) {
+          // Require clear downward intent before locking vertical; otherwise horizontal
+          if (totalDy > 16 && Math.abs(totalDy) > Math.abs(totalDx) * 1.15) {
+            this.gestureAxis = 'V';
+          } else if (Math.abs(totalDx) >= 14) {
+            this.gestureAxis = 'H';
+            lastMoveX = startX;
+          }
         }
-        lastMoveX = p.x;
-        moved = true;
       }
 
-      if (dy > 32 && (p.time - startTime) > 130) {
-        this.softDropping = true;
-        moved = true;
+      // 2. Horizontal Axis Locked: Move columns cleanly without triggering drops
+      if (this.gestureAxis === 'H') {
+        const dx = p.x - lastMoveX;
+        const stepThreshold = CELL * this.save.prefs.sensitivity;
+        if (Math.abs(dx) >= stepThreshold) {
+          const invertMult = this.invertTimer > 0 ? -1 : 1;
+          const step = Math.sign(dx) * invertMult;
+          if (!this.collides(this.currX + step, this.currY, this.currMatrix)) {
+            this.currX += step;
+            synth.sfxMove();
+            this.registerFloorAdjustment();
+          }
+          lastMoveX += Math.sign(dx) * stepThreshold;
+        }
+      }
+
+      // 3. Vertical Axis Locked: Controlled soft drop (sideways drift completely ignored)
+      if (this.gestureAxis === 'V') {
+        if (totalDy > 38) {
+          this.softDropping = true;
+        } else {
+          this.softDropping = false;
+        }
       }
     });
 
     this.input.on('pointerup', (p: any) => {
-      if (this.gameOver) return;
+      if (!pointerActive || this.gameOver) return;
+      pointerActive = false;
       this.softDropping = false;
-      const dy = p.y - startY;
-      const dt = p.time - startTime;
-      const velocityY = dy / Math.max(dt, 1);
 
-      if (dy > 50 && velocityY > 0.6) {
+      const totalDx = p.x - startX;
+      const totalDy = p.y - startY;
+      const dt = Math.max(p.time - startTime, 1);
+      const velocityY = totalDy / dt;
+
+      // Fast vertical flick -> Straight Hard Drop to current column
+      if (this.gestureAxis === 'V' && totalDy > 58 && velocityY > 0.68) {
+        this.gestureAxis = 'NONE';
         this.hardDrop();
         return;
       }
 
-      if (!moved && Math.abs(p.x - startX) < 14 && Math.abs(dy) < 14) {
-        if (p.time - lastTapTime < 260) {
-          this.holdPiece();
-          lastTapTime = 0;
-        } else {
-          this.rotatePiece();
-          lastTapTime = p.time;
-        }
+      // Clean single tap (no axis movement) -> Rotate Piece
+      if (this.gestureAxis === 'NONE' && Math.abs(totalDx) < 14 && Math.abs(totalDy) < 14) {
+        this.rotatePiece();
       }
+
+      this.gestureAxis = 'NONE';
     });
   }
 
@@ -1080,6 +1367,7 @@ class GameScene extends Phaser.Scene {
         this.currX += kick;
         this.currMatrix = rotated;
         synth.sfxRotate();
+        this.registerFloorAdjustment();
         return;
       }
     }
@@ -1091,6 +1379,7 @@ class GameScene extends Phaser.Scene {
     this.holdKey = this.currKey;
     this.spawnPiece(prevHold);
     this.canHold = false;
+    this.updateHoldButtonVisual();
     synth.sfxRotate();
   }
 
@@ -1129,6 +1418,8 @@ class GameScene extends Phaser.Scene {
   }
 
   lockPiece() {
+    this.softDropping = false;
+    this.lockDelayTimer = 0;
     const spawnTwist = Math.random() < 0.28;
     const twists: TwistType[] = ['LASER', 'FREEZE', 'OMNIDOT', 'FOG', 'INVERT'];
     const chosenTwist = twists[Math.floor(Math.random() * twists.length)];
@@ -1271,6 +1562,7 @@ class GameScene extends Phaser.Scene {
   }
 
   update(_: number, delta: number) {
+    this.backdrop.update(delta, this.scale.width, this.scale.height);
     if (this.gameOver) return;
     this.elapsedSec += delta / 1000;
 
@@ -1297,20 +1589,29 @@ class GameScene extends Phaser.Scene {
     if (this.freezeTimer > 0) this.statusText.setText(`FREEZE: ${(this.freezeTimer / 1000).toFixed(1)}s`).setColor('#38bdf8');
     else if (this.invertTimer > 0) this.statusText.setText(`INVERTED: ${(this.invertTimer / 1000).toFixed(1)}s`).setColor('#a855f7');
     else if (this.fogTimer > 0) this.statusText.setText(`FOG: ${(this.fogTimer / 1000).toFixed(1)}s`).setColor('#f43f5e');
-    else this.statusText.setText(this.combo > 1 ? `${this.combo}x COMBO` : this.mode.toUpperCase()).setColor('#64748b');
+    else this.statusText.setText(this.combo > 1 ? `${this.combo}x COMBO` : this.mode.toUpperCase()).setColor('#94a3b8');
 
-    if (this.freezeTimer === 0 || this.softDropping) {
-      this.dropTimer += delta;
-      const speed = this.softDropping ? 45 : this.dropInterval;
-      if (this.dropTimer >= speed) {
-        this.dropTimer = 0;
-        if (!this.collides(this.currX, this.currY + 1, this.currMatrix)) {
+    const isGrounded = this.collides(this.currX, this.currY + 1, this.currMatrix);
+
+    if (isGrounded) {
+      // 1.0-Second Floor Lock Delay Window (allows sliding/rotating into tucks)
+      this.lockDelayTimer += delta;
+      if (this.lockDelayTimer >= this.LOCK_DELAY_MS) {
+        this.lockPiece();
+      }
+    } else {
+      this.lockDelayTimer = 0;
+      if (this.freezeTimer === 0 || this.softDropping) {
+        this.dropTimer += delta;
+        // Controlled 95ms soft drop (accurate, never auto-slams)
+        const speed = this.softDropping ? 95 : this.dropInterval;
+        if (this.dropTimer >= speed) {
+          this.dropTimer = 0;
           this.currY++;
-        } else {
-          this.lockPiece();
         }
       }
     }
+
     this.drawAll();
   }
 
@@ -1318,13 +1619,17 @@ class GameScene extends Phaser.Scene {
     this.uiGfx.clear();
     this.boardGfx.clear();
 
-    this.drawMiniBox(this.offsetX, 34, this.holdKey);
-    this.drawMiniBox(this.offsetX + COLS * CELL - 54, 34, this.nextIsOmniDot ? 'DOT' : this.nextKey);
+    this.drawMiniBox(this.offsetX, 32, this.holdKey);
+    this.drawMiniBox(this.offsetX + COLS * CELL - 54, 32, this.nextIsOmniDot ? 'DOT' : this.nextKey);
 
     const boardW = COLS * CELL;
     const boardH = ROWS * CELL;
+
+    // 3D Recessed Arena Well & Outer Frame
+    this.boardGfx.fillStyle(0x060911, 0.88).fillRect(this.offsetX, this.offsetY, boardW, boardH);
     const frameColor = this.freezeTimer > 0 ? 0x38bdf8 : this.getEquippedColor('frame');
-    this.boardGfx.lineStyle(2, frameColor).strokeRect(this.offsetX - 2, this.offsetY - 2, boardW + 4, boardH + 4);
+    this.boardGfx.lineStyle(3, shadeColor(frameColor, -35), 1).strokeRect(this.offsetX - 3, this.offsetY - 3, boardW + 6, boardH + 6);
+    this.boardGfx.lineStyle(1.5, frameColor, 1).strokeRect(this.offsetX - 1, this.offsetY - 1, boardW + 2, boardH + 2);
 
     if (this.save.prefs.grid) {
       this.boardGfx.lineStyle(1, 0x1e293b, 0.45);
@@ -1332,6 +1637,7 @@ class GameScene extends Phaser.Scene {
       for (let r = 1; r < ROWS; r++) this.boardGfx.lineBetween(this.offsetX, this.offsetY + r * CELL, this.offsetX + boardW, this.offsetY + r * CELL);
     }
 
+    // Locked 3D Board Cells
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
         const cell = this.board[r][c];
@@ -1339,27 +1645,36 @@ class GameScene extends Phaser.Scene {
           this.drawCell(c, r, cell.color, 1);
           if (cell.twist) {
             const isGood = cell.twist === 'LASER' || cell.twist === 'FREEZE' || cell.twist === 'OMNIDOT';
-            this.boardGfx.fillStyle(isGood ? 0xffffff : 0x0b0e14, 0.9);
+            this.boardGfx.fillStyle(isGood ? 0xffffff : 0x0b0e14, 0.92);
             this.boardGfx.fillCircle(this.offsetX + c * CELL + CELL / 2, this.offsetY + r * CELL + CELL / 2, 5);
           }
         }
       }
     }
 
+    // Ghost Piece
     if (this.save.prefs.ghost) {
       let ghostY = this.currY;
       while (!this.collides(this.currX, ghostY + 1, this.currMatrix)) ghostY++;
       for (let r = 0; r < this.currMatrix.length; r++) {
         for (let c = 0; c < this.currMatrix[r].length; c++) {
-          if (this.currMatrix[r][c]) this.drawCell(this.currX + c, ghostY + r, this.currColor, 0.22);
+          if (this.currMatrix[r][c]) this.drawCell(this.currX + c, ghostY + r, this.currColor, 0.2);
         }
       }
     }
 
+    // Active Piece (pulses gently during 1s lock delay window)
+    const lockAlpha = this.lockDelayTimer > 0 ? 0.78 + Math.sin(this.lockDelayTimer * 0.025) * 0.22 : 1;
     for (let r = 0; r < this.currMatrix.length; r++) {
       for (let c = 0; c < this.currMatrix[r].length; c++) {
-        if (this.currMatrix[r][c]) this.drawCell(this.currX + c, this.currY + r, this.currColor, 1);
+        if (this.currMatrix[r][c]) this.drawCell(this.currX + c, this.currY + r, this.currColor, lockAlpha);
       }
+    }
+
+    // Subtle 1-Second Lock Delay Progress Bar under Board
+    if (this.lockDelayTimer > 0) {
+      const pct = Math.max(0, 1 - this.lockDelayTimer / this.LOCK_DELAY_MS);
+      this.boardGfx.fillStyle(0x00f0f0, 0.85).fillRect(this.offsetX, this.offsetY + boardH + 5, boardW * pct, 3);
     }
 
     if (this.fogTimer > 0) {
@@ -1369,23 +1684,22 @@ class GameScene extends Phaser.Scene {
   }
 
   drawMiniBox(x: number, y: number, key: string | null) {
-    this.uiGfx.lineStyle(1, 0x334155).strokeRect(x, y, 54, 46);
+    this.uiGfx.fillStyle(0x0f172a, 0.85).fillRoundedRect(x, y, 54, 46, 6);
+    this.uiGfx.lineStyle(1.5, 0x334155).strokeRoundedRect(x, y, 54, 46, 6);
     if (!key || !SHAPES[key]) return;
     const def = SHAPES[key];
     const mini = 10;
     const ox = x + (54 - def.matrix[0].length * mini) / 2;
     const oy = y + (46 - def.matrix.length * mini) / 2;
-    this.uiGfx.fillStyle(def.color, 1);
     for (let r = 0; r < def.matrix.length; r++) {
       for (let c = 0; c < def.matrix[r].length; c++) {
-        if (def.matrix[r][c]) this.uiGfx.fillRoundedRect(ox + c * mini, oy + r * mini, mini - 1, mini - 1, 2);
+        if (def.matrix[r][c]) draw3DCell(this.uiGfx, ox + c * mini, oy + r * mini, mini, def.color, 1);
       }
     }
   }
 
   drawCell(col: number, row: number, color: number, alpha: number) {
-    this.boardGfx.fillStyle(color, alpha);
-    this.boardGfx.fillRoundedRect(this.offsetX + col * CELL + 1, this.offsetY + row * CELL + 1, CELL - 2, CELL - 2, 4);
+    draw3DCell(this.boardGfx, this.offsetX + col * CELL, this.offsetY + row * CELL, CELL, color, alpha);
   }
 }
 
@@ -1393,7 +1707,7 @@ new Phaser.Game({
   type: Phaser.AUTO,
   width: 360,
   height: 700,
-  backgroundColor: '#0b0e14',
+  backgroundColor: '#070a10',
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   fps: { target: 90, forceSetTimeOut: false },
   scene: [MenuScene, LobbyScene, CampaignScene, ShopScene, PrefsScene, GameScene]
