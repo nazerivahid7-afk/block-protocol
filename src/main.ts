@@ -12,7 +12,21 @@ const COLS = 10;
 const ROWS = 20;
 const CELL = 25;
 
-// --- PERSISTENT PLAYER SAVE DATA ---
+// --- PERSISTENT PLAYER SAVE & PROFILE DATA ---
+interface PlayerProfile {
+  id: string;
+  username: string;
+  email?: string;
+  isGuest: boolean;
+  mmr: number;
+  peakMmr: number;
+  wins: number;
+  losses: number;
+  totalLines: number;
+  avatarColor: string;
+  bio: string;
+}
+
 interface SaveData {
   gold: number;
   diamonds: number;
@@ -20,22 +34,37 @@ interface SaveData {
   unlocked: string[];
   equipped: { block: string; frame: string; trail: string };
   prefs: { ghost: boolean; grid: boolean; sensitivity: number };
-  friends: string[];
+  friends: { id: string; name: string; mmr: number }[];
+  profile: PlayerProfile;
 }
 
+const DEFAULT_ID = 'LOWKIN_' + Math.random().toString(36).substring(2, 6).toUpperCase();
+
 const DEFAULT_SAVE: SaveData = {
-  gold: 50,
-  diamonds: 5,
+  gold: 100,
+  diamonds: 10,
   stars: {},
   unlocked: ['block_neon', 'frame_slate', 'trail_std'],
   equipped: { block: 'block_neon', frame: 'frame_slate', trail: 'trail_std' },
   prefs: { ghost: true, grid: true, sensitivity: 0.9 },
-  friends: []
+  friends: [],
+  profile: {
+    id: DEFAULT_ID,
+    username: DEFAULT_ID,
+    isGuest: true,
+    mmr: 1000,
+    peakMmr: 1000,
+    wins: 0,
+    losses: 0,
+    totalLines: 0,
+    avatarColor: '#00f0f0',
+    bio: 'Ready for Ranked 1v1!'
+  }
 };
 
 function loadSave(): SaveData {
   try {
-    const raw = localStorage.getItem('block_protocol_save');
+    const raw = localStorage.getItem('block_protocol_save_v2');
     if (raw) {
       const parsed = JSON.parse(raw);
       return {
@@ -43,7 +72,8 @@ function loadSave(): SaveData {
         ...parsed,
         equipped: { ...DEFAULT_SAVE.equipped, ...(parsed.equipped || {}) },
         prefs: { ...DEFAULT_SAVE.prefs, ...(parsed.prefs || {}) },
-        friends: Array.isArray(parsed.friends) ? parsed.friends : []
+        friends: Array.isArray(parsed.friends) ? parsed.friends : [],
+        profile: { ...DEFAULT_SAVE.profile, ...(parsed.profile || {}) }
       };
     }
   } catch {}
@@ -51,7 +81,39 @@ function loadSave(): SaveData {
 }
 
 function writeSave(data: SaveData) {
-  localStorage.setItem('block_protocol_save', JSON.stringify(data));
+  localStorage.setItem('block_protocol_save_v2', JSON.stringify(data));
+  syncProfileToCloud(data.profile);
+}
+
+async function syncProfileToCloud(p: PlayerProfile) {
+  if (!sbClient) return;
+  try {
+    await sbClient.from('profiles').upsert({
+      id: p.id,
+      username: p.username,
+      mmr: p.mmr,
+      wins: p.wins,
+      losses: p.losses,
+      avatar_color: p.avatarColor,
+      bio: p.bio,
+      updated_at: new Date().toISOString()
+    });
+  } catch {}
+}
+
+function getRankBadge(mmr: number): { title: string; color: string } {
+  if (mmr >= 2000) return { title: 'GRANDMASTER', color: '#f43f5e' };
+  if (mmr >= 1700) return { title: 'DIAMOND', color: '#38bdf8' };
+  if (mmr >= 1450) return { title: 'PLATINUM', color: '#2dd4bf' };
+  if (mmr >= 1200) return { title: 'GOLD', color: '#facc15' };
+  if (mmr >= 1050) return { title: 'SILVER', color: '#cbd5e1' };
+  return { title: 'BRONZE', color: '#d97706' };
+}
+
+function getWinRate(wins: number, losses: number): string {
+  const total = wins + losses;
+  if (total === 0) return '0%';
+  return `${Math.round((wins / total) * 100)}%`;
 }
 
 // --- COLOR SHADING HELPER FOR 3D BEVELS ---
@@ -69,25 +131,21 @@ function draw3DCell(gfx: any, px: number, py: number, size: number, color: numbe
   const dark = shadeColor(color, -42);
   const core = shadeColor(color, 8);
 
-  // Base fill
   gfx.fillStyle(color, alpha);
   gfx.fillRoundedRect(px + 0.5, py + 0.5, size - 1, size - 1, 3);
 
-  // Top & Left 3D Bevel Highlight
   gfx.fillStyle(light, alpha * 0.9);
   gfx.fillTriangle(px, py, px + size, py, px + size - bevel, py + bevel);
   gfx.fillTriangle(px, py, px + size - bevel, py + bevel, px + bevel, py + bevel);
   gfx.fillTriangle(px, py, px + bevel, py + bevel, px + bevel, py + size - bevel);
   gfx.fillTriangle(px, py, px + bevel, py + size - bevel, px, py + size);
 
-  // Bottom & Right 3D Bevel Shadow
   gfx.fillStyle(dark, alpha * 0.95);
   gfx.fillTriangle(px + size, py, px + size, py + size, px + size - bevel, py + size - bevel);
   gfx.fillTriangle(px + size, py, px + size - bevel, py + size - bevel, px + size - bevel, py + bevel);
   gfx.fillTriangle(px, py + size, px + size, py + size, px + size - bevel, py + size - bevel);
   gfx.fillTriangle(px, py + size, px + size - bevel, py + size - bevel, px + bevel, py + size - bevel);
 
-  // Inner raised 3D face + specular glint
   gfx.fillStyle(core, alpha);
   gfx.fillRect(px + bevel, py + bevel, size - bevel * 2, size - bevel * 2);
   gfx.fillStyle(0xffffff, alpha * 0.25);
@@ -98,7 +156,7 @@ function draw3DCell(gfx: any, px: number, py: number, size: number, color: numbe
 class LiveCyberBackdrop {
   gfx: any;
   time = 0;
-  floaters: { x: number; y: number; speed: number; rot: number; rotSpeed: number; key: string; scale: number }[] = [];
+  floaters: { x: number; y: number; speed: number; key: string; scale: number }[] = [];
   particles: { x: number; y: number; r: number; vy: number; alpha: number; color: number }[] = [];
 
   constructor(scene: any, interactiveMenu = false) {
@@ -113,8 +171,6 @@ class LiveCyberBackdrop {
         x: Math.random() * w,
         y: Math.random() * h,
         speed: 14 + Math.random() * 22,
-        rot: Math.random() * Math.PI * 2,
-        rotSpeed: (Math.random() - 0.5) * 0.6,
         key: keys[i % keys.length],
         scale: interactiveMenu ? 0.55 + Math.random() * 0.45 : 0.4
       });
@@ -138,23 +194,17 @@ class LiveCyberBackdrop {
     this.time += dt;
     this.gfx.clear();
 
-    // Deep atmospheric gradient bands
     this.gfx.fillStyle(0x070a10, 1).fillRect(0, 0, w, h);
     this.gfx.fillStyle(0x0f172a, 0.55).fillRect(0, h * 0.52, w, h * 0.48);
 
-    // 3D Perspective Floor Grid (bottom 45% of screen)
     const horizonY = h * 0.55;
     const vanishX = w * 0.5;
     this.gfx.lineStyle(1, 0x00f0f0, 0.12);
 
-    // Radiating perspective rays
     for (let i = -8; i <= 8; i++) {
-      const topX = vanishX + i * 26;
-      const botX = vanishX + i * 95;
-      this.gfx.lineBetween(topX, horizonY, botX, h);
+      this.gfx.lineBetween(vanishX + i * 26, horizonY, vanishX + i * 95, h);
     }
 
-    // Scrolling horizontal depth lines
     const scroll = (this.time * 0.55) % 1;
     for (let row = 0; row < 10; row++) {
       const t = (row + scroll) / 10;
@@ -163,11 +213,9 @@ class LiveCyberBackdrop {
       this.gfx.lineBetween(0, y, w, y);
     }
 
-    // Horizon glow beam
     this.gfx.lineStyle(2, 0x00f0f0, 0.22);
     this.gfx.lineBetween(0, horizonY, w, horizonY);
 
-    // Ambient floating particles
     for (const p of this.particles) {
       p.y -= p.vy * dt;
       if (p.y < -10) {
@@ -178,10 +226,8 @@ class LiveCyberBackdrop {
       this.gfx.fillCircle(p.x, p.y, p.r);
     }
 
-    // Floating 3D-shaded background tetrominoes
     for (const f of this.floaters) {
       f.y -= f.speed * dt;
-      f.rot += f.rotSpeed * dt;
       if (f.y < -80) {
         f.y = h + 80;
         f.x = Math.random() * w;
@@ -201,7 +247,7 @@ class LiveCyberBackdrop {
   }
 }
 
-// --- CATALOG & CAMPAIGN DEFINITIONS ---
+// --- CATALOG, CAMPAIGN & ARCADE MUTATOR DEFINITIONS ---
 interface ShopItem {
   id: string;
   category: 'block' | 'frame' | 'trail';
@@ -241,6 +287,16 @@ const STAGES: StageDef[] = [
   { id: 4, world: 'W2: ORBITAL RIG', name: '2-1 Low Grav', goalLines: 16, speedMs: 520, star3Sec: 80, star2Sec: 120, rewardGold: 130 },
   { id: 5, world: 'W2: ORBITAL RIG', name: '2-2 Solar Wind', goalLines: 20, speedMs: 460, star3Sec: 95, star2Sec: 140, rewardGold: 160 },
   { id: 6, world: 'W3: GLITCH SECTOR', name: '3-1 Overclock', goalLines: 24, speedMs: 400, star3Sec: 110, star2Sec: 160, rewardGold: 220 }
+];
+
+type PvpQueue = 'casual' | 'ranked' | 'arcade';
+type ArcadeMutator = 'HYPER_GRAVITY' | 'TWIST_OVERLOAD' | 'MIRROR_CURSE' | 'SUDDEN_DEATH';
+
+const ARCADE_MUTATORS: { id: ArcadeMutator; label: string; desc: string; color: string }[] = [
+  { id: 'HYPER_GRAVITY', label: 'HYPER GRAVITY', desc: '2.2x Drop Speed + Double Garbage!', color: '#facc15' },
+  { id: 'TWIST_OVERLOAD', label: 'TWIST OVERLOAD', desc: '65% Power-Up & Power-Down Blocks!', color: '#c084fc' },
+  { id: 'MIRROR_CURSE', label: 'MIRROR CURSE', desc: 'Controls Invert Every 15 Seconds!', color: '#a855f7' },
+  { id: 'SUDDEN_DEATH', label: 'SUDDEN DEATH', desc: 'Rising Garbage Floor Every 12s!', color: '#f43f5e' }
 ];
 
 const SHAPES: Record<string, { color: number; matrix: number[][] }> = {
@@ -340,12 +396,9 @@ function makeButton(
   const darkLip = shadeColor(bg, -45);
   const topHighlight = shadeColor(bg, 25);
 
-  // 3D bottom lip & drop shadow
   g.fillStyle(0x000000, 0.45).fillRoundedRect(x - w / 2 + 2, y - h / 2 + 6, w, h, 9);
   g.fillStyle(darkLip, 1).fillRoundedRect(x - w / 2, y - h / 2 + 4, w, h, 9);
-  // Main 3D button face
   g.fillStyle(bg, 1).fillRoundedRect(x - w / 2, y - h / 2, w, h, 9);
-  // Top specular rim
   g.lineStyle(1.5, topHighlight, 0.65).strokeRoundedRect(x - w / 2, y - h / 2, w, h, 9);
 
   const txt = scene.add.text(x, y, label, {
@@ -377,63 +430,96 @@ class MenuScene extends Phaser.Scene {
     const cx = this.scale.width / 2;
     this.backdrop = new LiveCyberBackdrop(this, true);
 
-    // Top Currency HUD Glass Pill
+    // Top Currency HUD
     const hud = this.add.graphics();
-    hud.fillStyle(0x0f172a, 0.78).fillRoundedRect(14, 12, this.scale.width - 28, 36, 10);
-    hud.lineStyle(1, 0x38bdf8, 0.3).strokeRoundedRect(14, 12, this.scale.width - 28, 36, 10);
+    hud.fillStyle(0x0f172a, 0.82).fillRoundedRect(12, 10, this.scale.width - 24, 34, 10);
+    hud.lineStyle(1, 0x38bdf8, 0.3).strokeRoundedRect(12, 10, this.scale.width - 24, 34, 10);
 
-    this.add.text(26, 22, `GOLD: ${save.gold}`, { fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#facc15' });
-    this.add.text(this.scale.width - 26, 22, `DIAMONDS: ${save.diamonds}`, { fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#38bdf8' }).setOrigin(1, 0);
+    this.add.text(22, 19, `GOLD: ${save.gold}`, { fontFamily: 'monospace', fontSize: '13px', fontStyle: 'bold', color: '#facc15' });
+    this.add.text(this.scale.width - 22, 19, `DIA: ${save.diamonds}`, { fontFamily: 'monospace', fontSize: '13px', fontStyle: 'bold', color: '#38bdf8' }).setOrigin(1, 0);
+
+    // Player Rank & Account Pill
+    const rank = getRankBadge(save.profile.mmr);
+    const wr = getWinRate(save.profile.wins, save.profile.losses);
+    makeButton(
+      this,
+      cx,
+      68,
+      this.scale.width - 24,
+      34,
+      `${save.profile.username}  [${rank.title} • ${save.profile.mmr} MMR • ${wr} WR]`,
+      0x1e293b,
+      rank.color,
+      () => this.scene.start('ProfileScene'),
+      '11px'
+    );
 
     // 3D Extruded Title Logo
-    this.titleDepth = this.add.text(cx + 4, 118, 'BLOCK\nPROTOCOL', {
-      fontFamily: 'monospace', fontSize: '42px', fontStyle: 'bold', color: '#0284c7', align: 'center'
+    this.titleDepth = this.add.text(cx + 4, 146, 'BLOCK\nPROTOCOL', {
+      fontFamily: 'monospace', fontSize: '38px', fontStyle: 'bold', color: '#0284c7', align: 'center'
     }).setOrigin(0.5);
 
-    this.titleFront = this.add.text(cx, 113, 'BLOCK\nPROTOCOL', {
-      fontFamily: 'monospace', fontSize: '42px', fontStyle: 'bold', color: '#00f0f0', align: 'center',
+    this.titleFront = this.add.text(cx, 141, 'BLOCK\nPROTOCOL', {
+      fontFamily: 'monospace', fontSize: '38px', fontStyle: 'bold', color: '#00f0f0', align: 'center',
       stroke: '#090d16', strokeThickness: 5
     }).setOrigin(0.5);
 
     this.tweens.add({
       targets: [this.titleFront, this.titleDepth],
-      y: '-=6',
+      y: '-=5',
       duration: 1800,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.easeInOut'
     });
 
-    const totalStars = Object.values(save.stars).reduce((a, b) => a + b, 0);
-    this.add.text(cx, 188, `CAMPAIGN STARS: ${totalStars}/${STAGES.length * 3}  •  FRIENDS: ${save.friends.length}`, {
-      fontFamily: 'monospace', fontSize: '11px', color: '#cbd5e1', backgroundColor: '#0f172a', padding: { x: 8, y: 4 }
-    }).setOrigin(0.5);
-
-    makeButton(this, cx, 252, 256, 48, 'CAMPAIGN MODE', 0x2563eb, '#ffffff', () => {
-      this.scene.start('CampaignScene');
-    });
-
-    makeButton(this, cx, 314, 256, 48, 'ENDLESS GRIND', 0x059669, '#ffffff', () => {
-      this.scene.start('GameScene', { mode: 'endless' });
-    });
-
-    makeButton(this, cx, 376, 256, 48, 'MULTIPLAYER (1v1 DUEL)', 0x7c3aed, '#ffffff', () => {
+    // Primary Game Mode Buttons
+    makeButton(this, cx, 232, 276, 46, 'MULTIPLAYER ARENA (1v1)', 0x7c3aed, '#ffffff', () => {
       this.scene.start('LobbyScene');
     });
 
-    makeButton(this, cx, 438, 256, 48, 'CUSTOMIZATION SHOP', 0xd97706, '#ffffff', () => {
+    makeButton(this, cx, 290, 276, 44, 'CAMPAIGN MODE', 0x2563eb, '#ffffff', () => {
+      this.scene.start('CampaignScene');
+    });
+
+    makeButton(this, cx, 346, 276, 44, 'ENDLESS GRIND', 0x059669, '#ffffff', () => {
+      this.scene.start('GameScene', { mode: 'endless' });
+    });
+
+    // Social & Competitive Row (Leaderboard + Global Chat)
+    makeButton(this, cx - 70, 404, 134, 42, 'LEADERBOARD', 0xb45309, '#fef08a', () => {
+      this.scene.start('LeaderboardScene');
+    }, '12px');
+
+    makeButton(this, cx + 70, 404, 134, 42, 'GLOBAL CHAT', 0x0284c7, '#e0f2fe', () => {
+      this.scene.start('GlobalChatScene');
+    }, '12px');
+
+    // Profile/Friends + Shop Row
+    makeButton(this, cx - 70, 458, 134, 42, 'PROFILE/FRIENDS', 0x334155, '#ffffff', () => {
+      this.scene.start('ProfileScene');
+    }, '11px');
+
+    makeButton(this, cx + 70, 458, 134, 42, 'CUSTOM SHOP', 0xd97706, '#ffffff', () => {
       this.scene.start('ShopScene');
-    });
+    }, '12px');
 
-    makeButton(this, cx, 500, 256, 44, 'PREFERENCES & CONTROLS', 0x334155, '#e2e8f0', () => {
+    // Account Sign In / Sign Up Button
+    const authLabel = save.profile.isGuest ? 'SIGN IN / SIGN UP ACCOUNT' : `ACCOUNT: ${save.profile.email || save.profile.username}`;
+    makeButton(this, cx, 514, 276, 40, authLabel, 0x0f172a, '#38bdf8', () => {
+      this.scene.start('AccountScene');
+    }, '12px');
+
+    // Controls + Audio Row
+    makeButton(this, cx - 64, 568, 146, 36, 'CONTROLS & PREFS', 0x1e293b, '#cbd5e1', () => {
       this.scene.start('PrefsScene');
-    });
+    }, '11px');
 
-    const muteLabel = synth.muted ? 'AUDIO: MUTED' : 'AUDIO: ON';
-    makeButton(this, cx, 560, 165, 36, muteLabel, 0x1e293b, '#94a3b8', () => {
+    const muteLabel = synth.muted ? 'AUDIO: OFF' : 'AUDIO: ON';
+    makeButton(this, cx + 76, 568, 122, 36, muteLabel, 0x1e293b, '#94a3b8', () => {
       synth.muted = !synth.muted;
       this.scene.restart();
-    });
+    }, '11px');
   }
 
   update(_: number, delta: number) {
@@ -442,63 +528,106 @@ class MenuScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 2. 1v1 MULTIPLAYER LOBBY SCENE
+// 2. MULTIPLAYER ARENA LOBBY (CASUAL, RANKED MMR & ARCADE)
 // ==========================================
 class LobbyScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
+  selectedQueue: PvpQueue = 'ranked';
   roomCode = '1024';
   statusTxt!: any;
+  queueDescTxt!: any;
   channel: any = null;
-  playerId = 'P_' + Math.random().toString(36).substring(2, 7).toUpperCase();
-  opponentId = 'RIVAL';
   matched = false;
   pingTimer: any = null;
 
   constructor() { super('LobbyScene'); }
 
   create() {
+    const save = loadSave();
     this.matched = false;
     this.backdrop = new LiveCyberBackdrop(this, false);
     const cx = this.scale.width / 2;
 
-    this.add.text(cx, 38, '1v1 ARENA LOBBY', { fontFamily: 'monospace', fontSize: '22px', fontStyle: 'bold', color: '#c084fc' }).setOrigin(0.5);
+    this.add.text(cx, 32, '1v1 ARENA LOBBY', { fontFamily: 'monospace', fontSize: '21px', fontStyle: 'bold', color: '#c084fc' }).setOrigin(0.5);
 
-    const netStatus = sbClient ? `ONLINE (${this.playerId})` : 'OFFLINE: CHECK INDEX.HTML SCRIPT';
-    this.add.text(cx, 68, netStatus, { fontFamily: 'monospace', fontSize: '11px', color: sbClient ? '#22c55e' : '#f43f5e' }).setOrigin(0.5);
-
-    this.add.text(cx, 118, '4-DIGIT ROOM CODE:', { fontFamily: 'monospace', fontSize: '13px', color: '#94a3b8' }).setOrigin(0.5);
-    const codeTxt = this.add.text(cx, 152, `[ ${this.roomCode} ]`, {
-      fontFamily: 'monospace', fontSize: '30px', fontStyle: 'bold', color: '#00f0f0'
+    const rank = getRankBadge(save.profile.mmr);
+    const wr = getWinRate(save.profile.wins, save.profile.losses);
+    this.add.text(cx, 58, `${save.profile.username} • ${rank.title} (${save.profile.mmr} MMR • ${wr} WR)`, {
+      fontFamily: 'monospace', fontSize: '11px', color: rank.color
     }).setOrigin(0.5);
 
-    makeButton(this, cx, 202, 220, 38, 'GENERATE NEW CODE', 0x1e293b, '#e2e8f0', () => {
-      this.roomCode = String(Math.floor(1000 + Math.random() * 9000));
-      codeTxt.setText(`[ ${this.roomCode} ]`);
+    // 3 Queue Mode Tabs: CASUAL | RANKED | ARCADE
+    const queues: { id: PvpQueue; label: string; color: number }[] = [
+      { id: 'casual', label: 'CASUAL', color: 0x059669 },
+      { id: 'ranked', label: 'RANKED', color: 0x7c3aed },
+      { id: 'arcade', label: 'ARCADE', color: 0xd97706 }
+    ];
+
+    queues.forEach((q, idx) => {
+      const bx = cx - 104 + idx * 104;
+      const isSel = this.selectedQueue === q.id;
+      makeButton(this, bx, 102, 98, 40, q.label, isSel ? q.color : 0x1e293b, isSel ? '#ffffff' : '#94a3b8', () => {
+        this.selectedQueue = q.id;
+        this.scene.restart();
+      }, '12px');
     });
 
-    this.statusTxt = this.add.text(cx, 265, 'Share code with friend & tap Join', {
+    const descMap: Record<PvpQueue, string> = {
+      casual: 'CASUAL 1v1: Standard rules • Zero MMR risk • +50 Gold',
+      ranked: 'RANKED 1v1: MMR & Winrate Ladder • +25 MMR & +2 DIA',
+      arcade: 'ARCADE CHAOS: Random Mutator (Hyper Grav, Fog, Sudden Death!)'
+    };
+    this.queueDescTxt = this.add.text(cx, 142, descMap[this.selectedQueue], {
+      fontFamily: 'monospace', fontSize: '10px', color: '#cbd5e1', align: 'center', wordWrap: { width: 320 }
+    }).setOrigin(0.5);
+
+    // Room Code Box
+    this.add.text(cx, 184, '4-DIGIT ARENA CODE:', { fontFamily: 'monospace', fontSize: '12px', color: '#94a3b8' }).setOrigin(0.5);
+    const codeTxt = this.add.text(cx, 216, `[ ${this.roomCode} ]`, {
+      fontFamily: 'monospace', fontSize: '28px', fontStyle: 'bold', color: '#00f0f0'
+    }).setOrigin(0.5);
+
+    makeButton(this, cx, 260, 210, 34, 'GENERATE NEW CODE', 0x1e293b, '#e2e8f0', () => {
+      this.roomCode = String(Math.floor(1000 + Math.random() * 9000));
+      codeTxt.setText(`[ ${this.roomCode} ]`);
+    }, '12px');
+
+    this.statusTxt = this.add.text(cx, 310, `Ready for ${this.selectedQueue.toUpperCase()} matchmaking`, {
       fontFamily: 'monospace', fontSize: '12px', color: '#94a3b8', align: 'center'
     }).setOrigin(0.5);
 
-    makeButton(this, cx, 320, 260, 50, 'JOIN / HOST ROOM', 0x7c3aed, '#ffffff', () => {
+    const joinColor = this.selectedQueue === 'ranked' ? 0x7c3aed : this.selectedQueue === 'arcade' ? 0xd97706 : 0x059669;
+    makeButton(this, cx, 362, 268, 50, `FIND ${this.selectedQueue.toUpperCase()} MATCH`, joinColor, '#ffffff', () => {
       this.joinOnlineRoom();
     });
 
-    makeButton(this, cx, 392, 260, 50, 'PRACTICE DUEL vs AI BOT', 0x0284c7, '#ffffff', () => {
+    makeButton(this, cx, 428, 268, 46, `SOLO ${this.selectedQueue.toUpperCase()} vs AI BOT`, 0x0284c7, '#ffffff', () => {
       this.cleanupChannel();
+      const mutator = this.selectedQueue === 'arcade'
+        ? ARCADE_MUTATORS[Math.floor(Math.random() * ARCADE_MUTATORS.length)].id
+        : undefined;
       this.scene.start('GameScene', {
         mode: 'multiplayer',
+        pvpQueue: this.selectedQueue,
+        arcadeMutator: mutator,
         isBot: true,
-        playerId: this.playerId,
-        opponentId: 'CYBER_BOT'
+        playerId: save.profile.username,
+        opponentId: 'CYBER_BOT',
+        opponentMmr: save.profile.mmr + Phaser.Math.Between(-45, 55)
       });
-    });
+    }, '13px');
 
-    this.add.text(cx, 472, 'DUEL RULES:\n• 2+ Lines or 3x Combo sends Garbage\n• Winner earns +100 GOLD & +2 DIA', {
-      fontFamily: 'monospace', fontSize: '12px', color: '#cbd5e1', align: 'center', lineSpacing: 5
-    }).setOrigin(0.5);
+    makeButton(this, cx - 70, 492, 130, 38, 'LEADERBOARD', 0x334155, '#facc15', () => {
+      this.cleanupChannel();
+      this.scene.start('LeaderboardScene');
+    }, '11px');
 
-    makeButton(this, cx, 565, 180, 42, '< BACK TO MENU', 0x334155, '#ffffff', () => {
+    makeButton(this, cx + 70, 492, 130, 38, 'GLOBAL CHAT', 0x334155, '#38bdf8', () => {
+      this.cleanupChannel();
+      this.scene.start('GlobalChatScene');
+    }, '11px');
+
+    makeButton(this, cx, 558, 180, 42, '< BACK TO MENU', 0x1e293b, '#ffffff', () => {
       this.cleanupChannel();
       this.scene.start('MenuScene');
     });
@@ -508,62 +637,84 @@ class LobbyScene extends Phaser.Scene {
     this.backdrop.update(delta, this.scale.width, this.scale.height);
   }
 
-  startMatch(oppId?: string) {
+  startMatch(oppName: string, oppMmr: number, mutator?: ArcadeMutator) {
     if (this.matched) return;
     this.matched = true;
-    if (oppId) this.opponentId = oppId;
+    const save = loadSave();
     if (this.pingTimer) clearInterval(this.pingTimer);
-    this.statusTxt.setText(`MATCHED vs ${this.opponentId}!`).setColor('#22c55e');
-    this.time.delayedCall(500, () => {
+    this.statusTxt.setText(`MATCHED vs ${oppName} (${oppMmr} MMR)!`).setColor('#22c55e');
+    this.time.delayedCall(550, () => {
       this.scene.start('GameScene', {
         mode: 'multiplayer',
+        pvpQueue: this.selectedQueue,
+        arcadeMutator: mutator,
         isBot: false,
         channel: this.channel,
-        playerId: this.playerId,
-        opponentId: this.opponentId
+        playerId: save.profile.username,
+        opponentId: oppName,
+        opponentMmr: oppMmr || 1000
       });
     });
   }
 
   joinOnlineRoom() {
+    const save = loadSave();
     if (!sbClient) {
-      this.statusTxt.setText('Add Supabase CDN tag in index.html\nor play Practice vs AI Bot below!').setColor('#f43f5e');
+      this.statusTxt.setText('Add Supabase CDN tag in index.html\nor play vs AI Bot below!').setColor('#f43f5e');
       return;
     }
     this.cleanupChannel();
     this.matched = false;
-    this.statusTxt.setText(`Connecting to Room ${this.roomCode}...`).setColor('#facc15');
+    this.statusTxt.setText(`Searching ${this.selectedQueue.toUpperCase()} Room ${this.roomCode}...`).setColor('#facc15');
 
-    this.channel = sbClient.channel(`room_${this.roomCode}`, {
+    const hostMutator: ArcadeMutator | undefined = this.selectedQueue === 'arcade'
+      ? ARCADE_MUTATORS[Math.floor(Math.random() * ARCADE_MUTATORS.length)].id
+      : undefined;
+
+    const topic = `arena_${this.selectedQueue}_${this.roomCode}`;
+    this.channel = sbClient.channel(topic, {
       config: {
         broadcast: { self: false },
-        presence: { key: this.playerId }
+        presence: { key: save.profile.username }
       }
     });
 
     this.channel
       .on('broadcast', { event: 'lobby_ping' }, ({ payload }: any) => {
-        if (payload.sender !== this.playerId && !this.matched) {
-          this.channel.send({ type: 'broadcast', event: 'lobby_ping', payload: { sender: this.playerId } });
-          this.startMatch(payload.sender);
+        if (payload.sender !== save.profile.username && !this.matched) {
+          const syncedMutator = payload.mutator || hostMutator;
+          this.channel.send({
+            type: 'broadcast',
+            event: 'lobby_ping',
+            payload: { sender: save.profile.username, mmr: save.profile.mmr, mutator: syncedMutator }
+          });
+          this.startMatch(payload.sender, payload.mmr || 1000, syncedMutator);
         }
       })
       .on('presence', { event: 'sync' }, () => {
         const state = this.channel.presenceState();
         const keys = Object.keys(state);
         if (keys.length >= 2) {
-          const other = keys.find(k => k !== this.playerId);
-          this.startMatch(other);
+          const other = keys.find(k => k !== save.profile.username) || 'RIVAL';
+          this.startMatch(other, 1000, hostMutator);
         }
       })
       .subscribe(async (status: string, err?: any) => {
         if (status === 'SUBSCRIBED') {
-          this.statusTxt.setText(`In Room ${this.roomCode} — Waiting for P2...`).setColor('#38bdf8');
-          await this.channel.track({ online_at: Date.now() });
-          this.channel.send({ type: 'broadcast', event: 'lobby_ping', payload: { sender: this.playerId } });
+          this.statusTxt.setText(`${this.selectedQueue.toUpperCase()} #${this.roomCode} — Waiting for P2...`).setColor('#38bdf8');
+          await this.channel.track({ online_at: Date.now(), mmr: save.profile.mmr });
+          this.channel.send({
+            type: 'broadcast',
+            event: 'lobby_ping',
+            payload: { sender: save.profile.username, mmr: save.profile.mmr, mutator: hostMutator }
+          });
           this.pingTimer = setInterval(() => {
             if (!this.matched && this.channel) {
-              this.channel.send({ type: 'broadcast', event: 'lobby_ping', payload: { sender: this.playerId } });
+              this.channel.send({
+                type: 'broadcast',
+                event: 'lobby_ping',
+                payload: { sender: save.profile.username, mmr: save.profile.mmr, mutator: hostMutator }
+              });
             }
           }, 1500);
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
@@ -586,7 +737,413 @@ class LobbyScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 3. CAMPAIGN STAGE SELECT SCENE
+// 3. GLOBAL RANKED LEADERBOARD SCENE
+// ==========================================
+class LeaderboardScene extends Phaser.Scene {
+  backdrop!: LiveCyberBackdrop;
+  entries: { username: string; mmr: number; wins: number; losses: number }[] = [];
+  statusTxt!: any;
+
+  constructor() { super('LeaderboardScene'); }
+
+  create() {
+    const save = loadSave();
+    const cx = this.scale.width / 2;
+    this.backdrop = new LiveCyberBackdrop(this, false);
+
+    this.add.text(cx, 32, 'GLOBAL MMR LEADERBOARD', { fontFamily: 'monospace', fontSize: '20px', fontStyle: 'bold', color: '#facc15' }).setOrigin(0.5);
+    this.statusTxt = this.add.text(cx, 58, 'Syncing live rankings...', { fontFamily: 'monospace', fontSize: '11px', color: '#38bdf8' }).setOrigin(0.5);
+
+    const baseline = [
+      { username: 'NEON_PHANTOM', mmr: 1840, wins: 42, losses: 14 },
+      { username: 'TETRA_KING', mmr: 1620, wins: 31, losses: 15 },
+      { username: 'CYBER_VALKYRIE', mmr: 1410, wins: 24, losses: 16 },
+      { username: 'PIXEL_RONIN', mmr: 1230, wins: 18, losses: 15 },
+      { username: 'BLOCK_SNIPER', mmr: 1090, wins: 11, losses: 10 },
+      { username: save.profile.username, mmr: save.profile.mmr, wins: save.profile.wins, losses: save.profile.losses }
+    ];
+
+    this.renderRows(baseline, save.profile.username);
+    this.fetchCloudLeaderboard(baseline, save.profile.username);
+
+    makeButton(this, cx, 635, 180, 42, '< BACK TO MENU', 0x334155, '#ffffff', () => {
+      this.scene.start('MenuScene');
+    });
+  }
+
+  async fetchCloudLeaderboard(fallback: any[], myName: string) {
+    if (!sbClient) {
+      this.statusTxt.setText('SEASON 1 ARENA STANDINGS').setColor('#94a3b8');
+      return;
+    }
+    try {
+      const { data, error } = await sbClient
+        .from('profiles')
+        .select('username, mmr, wins, losses')
+        .order('mmr', { ascending: false })
+        .limit(8);
+
+      if (!error && data && data.length > 0) {
+        const merged = [...data];
+        if (!merged.some(r => r.username === myName)) {
+          const save = loadSave();
+          merged.push({ username: myName, mmr: save.profile.mmr, wins: save.profile.wins, losses: save.profile.losses });
+        }
+        this.statusTxt.setText('LIVE CLOUD LEADERBOARD').setColor('#22c55e');
+        this.renderRows(merged, myName);
+      } else {
+        this.statusTxt.setText('SEASON 1 ARENA STANDINGS').setColor('#94a3b8');
+      }
+    } catch {
+      this.statusTxt.setText('SEASON 1 ARENA STANDINGS').setColor('#94a3b8');
+    }
+  }
+
+  renderRows(list: { username: string; mmr: number; wins: number; losses: number }[], myName: string) {
+    const map = new Map<string, { username: string; mmr: number; wins: number; losses: number }>();
+    list.forEach(item => map.set(item.username, item));
+    const sorted = Array.from(map.values()).sort((a, b) => b.mmr - a.mmr).slice(0, 8);
+
+    const cx = this.scale.width / 2;
+    sorted.forEach((row, idx) => {
+      const y = 104 + idx * 60;
+      const isMe = row.username === myName;
+      const rank = getRankBadge(row.mmr);
+      const wr = getWinRate(row.wins, row.losses);
+
+      const card = this.add.graphics();
+      card.fillStyle(isMe ? 0x1e1b4b : 0x0f172a, 0.92).fillRoundedRect(cx - 162, y - 22, 324, 48, 8);
+      card.lineStyle(1.5, isMe ? 0x00f0f0 : 0x334155, 1).strokeRoundedRect(cx - 162, y - 22, 324, 48, 8);
+
+      this.add.text(cx - 150, y, `#${idx + 1}`, {
+        fontFamily: 'monospace', fontSize: '15px', fontStyle: 'bold', color: idx === 0 ? '#facc15' : '#94a3b8'
+      }).setOrigin(0, 0.5);
+
+      this.add.text(cx - 116, y - 8, `${row.username}${isMe ? ' (YOU)' : ''}`, {
+        fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: isMe ? '#00f0f0' : '#f8fafc'
+      }).setOrigin(0, 0.5);
+
+      this.add.text(cx - 116, y + 10, `${rank.title} • ${row.wins}W-${row.losses}L (${wr})`, {
+        fontFamily: 'monospace', fontSize: '10px', color: rank.color
+      }).setOrigin(0, 0.5);
+
+      this.add.text(cx + 150, y, `${row.mmr}\nMMR`, {
+        fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: '#facc15', align: 'right'
+      }).setOrigin(1, 0.5);
+    });
+  }
+
+  update(_: number, delta: number) {
+    this.backdrop.update(delta, this.scale.width, this.scale.height);
+  }
+}
+
+// ==========================================
+// 4. REAL-TIME GLOBAL CHAT SCENE
+// ==========================================
+class GlobalChatScene extends Phaser.Scene {
+  backdrop!: LiveCyberBackdrop;
+  channel: any = null;
+  messages: { sender: string; mmr: number; text: string }[] = [
+    { sender: 'SYSTEM', mmr: 2000, text: 'Welcome to Global Arena Chat! Drop room codes to duel!' }
+  ];
+  chatTexts: any[] = [];
+
+  constructor() { super('GlobalChatScene'); }
+
+  create() {
+    const cx = this.scale.width / 2;
+    this.backdrop = new LiveCyberBackdrop(this, false);
+
+    this.add.text(cx, 30, 'GLOBAL ARENA CHAT', { fontFamily: 'monospace', fontSize: '20px', fontStyle: 'bold', color: '#38bdf8' }).setOrigin(0.5);
+
+    const box = this.add.graphics();
+    box.fillStyle(0x090d16, 0.9).fillRoundedRect(16, 54, this.scale.width - 32, 390, 10);
+    box.lineStyle(1.5, 0x334155, 1).strokeRoundedRect(16, 54, this.scale.width - 32, 390, 10);
+
+    for (let i = 0; i < 9; i++) {
+      const t = this.add.text(26, 68 + i * 41, '', {
+        fontFamily: 'monospace', fontSize: '11px', color: '#e2e8f0', wordWrap: { width: this.scale.width - 52 }
+      });
+      this.chatTexts.push(t);
+    }
+    this.refreshChatDisplay();
+
+    if (sbClient) {
+      this.channel = sbClient.channel('global_arena_chat', {
+        config: { broadcast: { self: true } }
+      });
+      this.channel
+        .on('broadcast', { event: 'chat_msg' }, ({ payload }: any) => {
+          this.messages.push({ sender: payload.sender, mmr: payload.mmr || 1000, text: payload.text });
+          if (this.messages.length > 9) this.messages.shift();
+          this.refreshChatDisplay();
+          synth.sfxEmote();
+        })
+        .subscribe();
+    }
+
+    const presets = ['1v1 Room 1024!', 'GG Everyone!', 'Ranked Queue?', 'LF Friends!'];
+    presets.forEach((msg, i) => {
+      const bx = cx - 82 + (i % 2) * 164;
+      const by = 472 + Math.floor(i / 2) * 40;
+      makeButton(this, bx, by, 156, 32, msg, 0x1e293b, '#cbd5e1', () => {
+        this.sendChatMessage(msg);
+      }, '11px');
+    });
+
+    makeButton(this, cx, 562, 268, 42, 'TYPE CUSTOM MESSAGE...', 0x0284c7, '#ffffff', () => {
+      const typed = window.prompt('Enter global chat message (max 60 chars):');
+      if (typed && typed.trim().length > 0) {
+        this.sendChatMessage(typed.trim().substring(0, 60));
+      }
+    }, '12px');
+
+    makeButton(this, cx, 624, 180, 40, '< BACK TO MENU', 0x334155, '#ffffff', () => {
+      if (this.channel && sbClient) sbClient.removeChannel(this.channel);
+      this.scene.start('MenuScene');
+    });
+  }
+
+  sendChatMessage(text: string) {
+    const save = loadSave();
+    if (this.channel) {
+      this.channel.send({
+        type: 'broadcast',
+        event: 'chat_msg',
+        payload: { sender: save.profile.username, mmr: save.profile.mmr, text }
+      });
+    } else {
+      this.messages.push({ sender: save.profile.username, mmr: save.profile.mmr, text });
+      if (this.messages.length > 9) this.messages.shift();
+      this.refreshChatDisplay();
+    }
+  }
+
+  refreshChatDisplay() {
+    this.chatTexts.forEach((txtObj, idx) => {
+      const m = this.messages[idx];
+      if (!m) {
+        txtObj.setText('');
+        return;
+      }
+      const rank = getRankBadge(m.mmr);
+      txtObj.setText(`[${rank.title[0]}] ${m.sender}: ${m.text}`).setColor(m.sender === 'SYSTEM' ? '#facc15' : '#e2e8f0');
+    });
+  }
+
+  update(_: number, delta: number) {
+    this.backdrop.update(delta, this.scale.width, this.scale.height);
+  }
+}
+
+// ==========================================
+// 5. SIGN IN / SIGN UP ACCOUNT SCENE
+// ==========================================
+class AccountScene extends Phaser.Scene {
+  backdrop!: LiveCyberBackdrop;
+  statusTxt!: any;
+
+  constructor() { super('AccountScene'); }
+
+  create() {
+    const save = loadSave();
+    const cx = this.scale.width / 2;
+    this.backdrop = new LiveCyberBackdrop(this, false);
+
+    this.add.text(cx, 38, 'PLAYER ACCOUNT', { fontFamily: 'monospace', fontSize: '22px', fontStyle: 'bold', color: '#00f0f0' }).setOrigin(0.5);
+
+    const modeStr = save.profile.isGuest
+      ? `CURRENTLY GUEST: ${save.profile.username}`
+      : `SIGNED IN: ${save.profile.email}`;
+    this.add.text(cx, 72, modeStr, { fontFamily: 'monospace', fontSize: '12px', color: '#22c55e' }).setOrigin(0.5);
+
+    this.statusTxt = this.add.text(cx, 114, 'Link an email to save MMR & Skins to the cloud', {
+      fontFamily: 'monospace', fontSize: '11px', color: '#94a3b8', align: 'center', wordWrap: { width: 310 }
+    }).setOrigin(0.5);
+
+    makeButton(this, cx, 178, 270, 48, 'SIGN UP (NEW ACCOUNT)', 0x7c3aed, '#ffffff', async () => {
+      const email = window.prompt('Enter your Email for Sign Up:');
+      if (!email) return;
+      const password = window.prompt('Create a Password (min 6 characters):');
+      if (!password || password.length < 6) {
+        this.statusTxt.setText('Password must be at least 6 characters.').setColor('#f43f5e');
+        return;
+      }
+      const handle = window.prompt('Choose your Arena Display Name:', save.profile.username) || save.profile.username;
+      this.statusTxt.setText('Creating cloud account...').setColor('#facc15');
+
+      if (sbClient) {
+        const { data, error } = await sbClient.auth.signUp({ email, password });
+        if (error) {
+          this.statusTxt.setText(`Sign Up Notice: ${error.message}`).setColor('#f43f5e');
+          return;
+        }
+        save.profile.id = data?.user?.id || save.profile.id;
+      }
+      save.profile.email = email;
+      save.profile.username = handle.toUpperCase().substring(0, 14);
+      save.profile.isGuest = false;
+      writeSave(save);
+      this.statusTxt.setText(`Account Created! Welcome ${save.profile.username}`).setColor('#22c55e');
+      this.time.delayedCall(900, () => this.scene.restart());
+    });
+
+    makeButton(this, cx, 244, 270, 48, 'SIGN IN (EXISTING EMAIL)', 0x2563eb, '#ffffff', async () => {
+      const email = window.prompt('Enter your registered Email:');
+      if (!email) return;
+      const password = window.prompt('Enter your Password:');
+      if (!password) return;
+      this.statusTxt.setText('Signing in...').setColor('#facc15');
+
+      if (sbClient) {
+        const { data, error } = await sbClient.auth.signInWithPassword({ email, password });
+        if (error) {
+          this.statusTxt.setText(`Sign In Error: ${error.message}`).setColor('#f43f5e');
+          return;
+        }
+        if (data?.user?.id) {
+          save.profile.id = data.user.id;
+          const { data: prof } = await sbClient.from('profiles').select('*').eq('id', data.user.id).single();
+          if (prof) {
+            save.profile.username = prof.username;
+            save.profile.mmr = prof.mmr;
+            save.profile.wins = prof.wins;
+            save.profile.losses = prof.losses;
+          }
+        }
+      }
+      save.profile.email = email;
+      save.profile.isGuest = false;
+      writeSave(save);
+      this.statusTxt.setText(`Signed In as ${save.profile.username}!`).setColor('#22c55e');
+      this.time.delayedCall(900, () => this.scene.restart());
+    });
+
+    makeButton(this, cx, 310, 270, 44, 'EDIT ARENA DISPLAY NAME', 0x059669, '#ffffff', () => {
+      const nextName = window.prompt('Enter new Display Name (max 14 chars):', save.profile.username);
+      if (nextName && nextName.trim().length > 0) {
+        save.profile.username = nextName.trim().toUpperCase().substring(0, 14);
+        writeSave(save);
+        this.scene.restart();
+      }
+    }, '13px');
+
+    if (!save.profile.isGuest) {
+      makeButton(this, cx, 372, 270, 40, 'SIGN OUT TO GUEST', 0x991b1b, '#fecaca', async () => {
+        if (sbClient) await sbClient.auth.signOut();
+        save.profile.isGuest = true;
+        save.profile.email = undefined;
+        writeSave(save);
+        this.scene.restart();
+      }, '12px');
+    }
+
+    makeButton(this, cx, 560, 180, 44, '< BACK TO MENU', 0x334155, '#ffffff', () => {
+      this.scene.start('MenuScene');
+    });
+  }
+
+  update(_: number, delta: number) {
+    this.backdrop.update(delta, this.scale.width, this.scale.height);
+  }
+}
+
+// ==========================================
+// 6. PROFILE STATS, CUSTOMIZATION & FRIENDS LIST SCENE
+// ==========================================
+class ProfileScene extends Phaser.Scene {
+  backdrop!: LiveCyberBackdrop;
+
+  constructor() { super('ProfileScene'); }
+
+  create() {
+    const save = loadSave();
+    const p = save.profile;
+    const cx = this.scale.width / 2;
+    this.backdrop = new LiveCyberBackdrop(this, false);
+
+    this.add.text(cx, 28, 'PLAYER PROFILE & FRIENDS', { fontFamily: 'monospace', fontSize: '19px', fontStyle: 'bold', color: '#00f0f0' }).setOrigin(0.5);
+
+    const card = this.add.graphics();
+    card.fillStyle(0x0f172a, 0.94).fillRoundedRect(16, 48, this.scale.width - 32, 195, 12);
+    card.lineStyle(2, Phaser.Display.Color.HexStringToColor(p.avatarColor).color, 1).strokeRoundedRect(16, 48, this.scale.width - 32, 195, 12);
+
+    draw3DCell(card, 32, 66, 44, Phaser.Display.Color.HexStringToColor(p.avatarColor).color, 1);
+
+    const rank = getRankBadge(p.mmr);
+    const wr = getWinRate(p.wins, p.losses);
+    this.add.text(90, 66, p.username, { fontFamily: 'monospace', fontSize: '17px', fontStyle: 'bold', color: '#ffffff' });
+    this.add.text(90, 88, `${rank.title} TIER  •  ${p.mmr} MMR`, { fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: rank.color });
+    this.add.text(90, 106, `"${p.bio}"`, { fontFamily: 'monospace', fontSize: '10px', color: '#94a3b8' });
+
+    this.add.text(32, 134, `RECORD: ${p.wins}W - ${p.losses}L (${wr} WINRATE)\nPEAK MMR: ${p.peakMmr}   |   LINES: ${p.totalLines}`, {
+      fontFamily: 'monospace', fontSize: '11px', color: '#e2e8f0', lineSpacing: 5
+    });
+
+    makeButton(this, cx - 76, 212, 144, 34, 'CYCLE AVATAR COLOR', 0x1e293b, '#38bdf8', () => {
+      const colors = ['#00f0f0', '#facc15', '#f43f5e', '#a855f7', '#22c55e', '#f97316'];
+      const next = colors[(colors.indexOf(p.avatarColor) + 1) % colors.length];
+      save.profile.avatarColor = next;
+      writeSave(save);
+      this.scene.restart();
+    }, '10px');
+
+    makeButton(this, cx + 76, 212, 144, 34, 'EDIT BIO TAGLINE', 0x1e293b, '#e2e8f0', () => {
+      const bio = window.prompt('Enter your profile tagline (max 32 chars):', p.bio);
+      if (bio && bio.trim()) {
+        save.profile.bio = bio.trim().substring(0, 32);
+        writeSave(save);
+        this.scene.restart();
+      }
+    }, '10px');
+
+    this.add.text(22, 266, `FRIENDS LIST (${save.friends.length})`, { fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#facc15' });
+    makeButton(this, this.scale.width - 78, 274, 124, 30, '+ ADD BY NAME', 0x059669, '#ffffff', () => {
+      const fname = window.prompt('Enter friend Arena Username:');
+      if (fname && fname.trim()) {
+        const clean = fname.trim().toUpperCase().substring(0, 14);
+        if (!save.friends.some(f => f.name === clean)) {
+          save.friends.push({ id: clean, name: clean, mmr: 1000 });
+          writeSave(save);
+          this.scene.restart();
+        }
+      }
+    }, '10px');
+
+    if (save.friends.length === 0) {
+      this.add.text(cx, 365, 'No friends added yet.\nAdd rivals after 1v1 duels or tap + ADD BY NAME!', {
+        fontFamily: 'monospace', fontSize: '11px', color: '#64748b', align: 'center', lineSpacing: 5
+      }).setOrigin(0.5);
+    } else {
+      save.friends.slice(0, 5).forEach((fr, idx) => {
+        const fy = 318 + idx * 46;
+        const fCard = this.add.graphics();
+        fCard.fillStyle(0x1e293b, 0.85).fillRoundedRect(18, fy - 16, this.scale.width - 36, 36, 8);
+        this.add.text(30, fy, `${fr.name}  •  ${getRankBadge(fr.mmr).title}`, {
+          fontFamily: 'monospace', fontSize: '12px', color: '#f8fafc'
+        }).setOrigin(0, 0.5);
+
+        makeButton(this, this.scale.width - 54, fy, 56, 24, 'REMOVE', 0x991b1b, '#fecaca', () => {
+          save.friends = save.friends.filter(x => x.name !== fr.name);
+          writeSave(save);
+          this.scene.restart();
+        }, '9px');
+      });
+    }
+
+    makeButton(this, cx, 625, 180, 42, '< BACK TO MENU', 0x334155, '#ffffff', () => {
+      this.scene.start('MenuScene');
+    });
+  }
+
+  update(_: number, delta: number) {
+    this.backdrop.update(delta, this.scale.width, this.scale.height);
+  }
+}
+
+// ==========================================
+// 7. CAMPAIGN STAGE SELECT SCENE
 // ==========================================
 class CampaignScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
@@ -622,7 +1179,7 @@ class CampaignScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 4. DUAL-CURRENCY CUSTOMIZATION SHOP
+// 8. DUAL-CURRENCY CUSTOMIZATION SHOP
 // ==========================================
 class ShopScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
@@ -694,7 +1251,7 @@ class ShopScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 5. PREFERENCES & CONTROLS SCENE
+// 9. PREFERENCES & CONTROLS SCENE
 // ==========================================
 class PrefsScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
@@ -741,21 +1298,25 @@ class PrefsScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 6. CORE GAMEPLAY SCENE (HD 3D, 1s LOCK DELAY, AXIS-LOCKED CONTROLS)
+// 10. CORE GAMEPLAY SCENE (CASUAL, RANKED MMR, ARCADE CHAOS & 3D HD)
 // ==========================================
 class GameScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
   save!: SaveData;
   mode: 'endless' | 'campaign' | 'multiplayer' = 'endless';
+  pvpQueue: PvpQueue = 'casual';
+  arcadeMutator?: ArcadeMutator;
   stage?: StageDef;
   isBot = false;
   channel: any = null;
   playerId = '';
   opponentId = 'RIVAL';
+  opponentMmr = 1000;
   botAttackTimer = 0;
   botHp = 100;
 
-  // Rematch & Post-Match State
+  arcadeCycleTimer = 0;
+
   myRematchReady = false;
   oppRematchReady = false;
   rematchStatusTxt: any = null;
@@ -776,7 +1337,6 @@ class GameScene extends Phaser.Scene {
   currX = 0;
   currY = 0;
 
-  // Gravity & 1.0-Second Floor Lock Delay
   dropTimer = 0;
   dropInterval = 680;
   softDropping = false;
@@ -785,7 +1345,6 @@ class GameScene extends Phaser.Scene {
   lockMoveResets = 0;
   readonly MAX_LOCK_RESETS = 15;
 
-  // Axis-Locking Gesture State
   gestureAxis: 'NONE' | 'H' | 'V' = 'NONE';
   gameOver = false;
 
@@ -800,17 +1359,19 @@ class GameScene extends Phaser.Scene {
   statusText!: any;
   bannerText!: any;
   holdBtnTxt!: any;
-  holdBtnGfx!: any;
 
   constructor() { super('GameScene'); }
 
   init(data: any) {
     this.mode = data.mode || 'endless';
+    this.pvpQueue = data.pvpQueue || 'casual';
+    this.arcadeMutator = data.arcadeMutator;
     this.stage = data.stage;
     this.isBot = !!data.isBot;
     this.channel = data.channel || null;
     this.playerId = data.playerId || 'PLAYER';
     this.opponentId = data.opponentId || (this.isBot ? 'CYBER_BOT' : 'RIVAL');
+    this.opponentMmr = data.opponentMmr || 1000;
   }
 
   create() {
@@ -836,7 +1397,14 @@ class GameScene extends Phaser.Scene {
     this.nextIsOmniDot = false;
     this.botAttackTimer = 0;
     this.botHp = 100;
-    this.dropInterval = this.stage ? this.stage.speedMs : 680;
+    this.arcadeCycleTimer = 0;
+
+    if (this.stage) this.dropInterval = this.stage.speedMs;
+    else if (this.mode === 'multiplayer' && this.pvpQueue === 'arcade' && this.arcadeMutator === 'HYPER_GRAVITY') {
+      this.dropInterval = 300;
+    } else {
+      this.dropInterval = 680;
+    }
 
     if (!this.textures.exists('spark')) {
       const gfx = this.make.graphics({ x: 0, y: 0, add: false });
@@ -847,7 +1415,6 @@ class GameScene extends Phaser.Scene {
     this.uiGfx = this.add.graphics();
     this.boardGfx = this.add.graphics();
 
-    // Top-Left Hold Label + Compact Tactical Hold Button
     this.add.text(this.offsetX + 27, 14, 'HOLD', { fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#94a3b8' }).setOrigin(0.5, 0);
 
     const holdBtn = makeButton(
@@ -864,18 +1431,16 @@ class GameScene extends Phaser.Scene {
       },
       '10px'
     );
-    this.holdBtnGfx = holdBtn.g;
     this.holdBtnTxt = holdBtn.txt;
 
-    // Top-Right Next Label
     this.add.text(this.offsetX + COLS * CELL - 27, 14, 'NEXT', { fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#94a3b8' }).setOrigin(0.5, 0);
 
     this.topText = this.add.text(this.scale.width / 2, 34, '', {
-      fontFamily: 'monospace', fontSize: '15px', fontStyle: 'bold', color: '#facc15'
+      fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#facc15'
     }).setOrigin(0.5);
 
     this.statusText = this.add.text(this.scale.width / 2, 58, 'READY', {
-      fontFamily: 'monospace', fontSize: '12px', color: '#38bdf8'
+      fontFamily: 'monospace', fontSize: '11px', color: '#38bdf8'
     }).setOrigin(0.5);
 
     const exitBtn = this.add.text(this.scale.width / 2, 84, '[ EXIT ]', {
@@ -888,9 +1453,14 @@ class GameScene extends Phaser.Scene {
     });
 
     this.bannerText = this.add.text(this.scale.width / 2, this.scale.height / 2, '', {
-      fontFamily: 'monospace', fontSize: '24px', fontStyle: 'bold', color: '#00f0f0', align: 'center',
+      fontFamily: 'monospace', fontSize: '23px', fontStyle: 'bold', color: '#00f0f0', align: 'center',
       stroke: '#0b0e14', strokeThickness: 6
     }).setOrigin(0.5).setAlpha(0).setDepth(15);
+
+    if (this.mode === 'multiplayer' && this.pvpQueue === 'arcade' && this.arcadeMutator) {
+      const mDef = ARCADE_MUTATORS.find(m => m.id === this.arcadeMutator);
+      if (mDef) this.showBanner(`ARCADE CHAOS:\n${mDef.label}!`, mDef.color);
+    }
 
     if (this.mode === 'multiplayer' && this.channel) {
       this.channel.unsubscribe();
@@ -999,13 +1569,19 @@ class GameScene extends Phaser.Scene {
       if (this.rematchStatusTxt) {
         this.rematchStatusTxt.setText('BOTH READY! STARTING ROUND...').setColor('#22c55e');
       }
+      const nextMutator = this.pvpQueue === 'arcade'
+        ? ARCADE_MUTATORS[Math.floor(Math.random() * ARCADE_MUTATORS.length)].id
+        : undefined;
       this.time.delayedCall(550, () => {
         this.scene.restart({
           mode: 'multiplayer',
+          pvpQueue: this.pvpQueue,
+          arcadeMutator: nextMutator,
           isBot: this.isBot,
           channel: this.channel,
           playerId: this.playerId,
-          opponentId: this.opponentId
+          opponentId: this.opponentId,
+          opponentMmr: this.opponentMmr
         });
       });
     } else if (this.oppRematchReady && this.rematchStatusTxt) {
@@ -1021,13 +1597,40 @@ class GameScene extends Phaser.Scene {
     const cx = this.scale.width / 2;
     const cy = this.scale.height / 2;
 
+    this.save.profile.totalLines += this.linesCleared;
+    let mmrDelta = 0;
+    let rewardLine = '';
+
+    if (this.pvpQueue === 'ranked') {
+      const diff = this.opponentMmr - this.save.profile.mmr;
+      if (didWin) {
+        mmrDelta = Math.max(16, Math.min(35, Math.round(25 + diff * 0.04)));
+        this.save.profile.mmr += mmrDelta;
+        this.save.profile.peakMmr = Math.max(this.save.profile.peakMmr, this.save.profile.mmr);
+        this.save.profile.wins += 1;
+        this.save.gold += 100;
+        this.save.diamonds += 2;
+        rewardLine = `+${mmrDelta} MMR (${this.save.profile.mmr})  |  +100 GOLD & +2 DIA`;
+      } else {
+        mmrDelta = -Math.max(14, Math.min(28, Math.round(20 - diff * 0.03)));
+        this.save.profile.mmr = Math.max(100, this.save.profile.mmr + mmrDelta);
+        this.save.profile.losses += 1;
+        rewardLine = `${mmrDelta} MMR (${this.save.profile.mmr})  |  WINRATE: ${getWinRate(this.save.profile.wins, this.save.profile.losses)}`;
+      }
+    } else {
+      if (didWin) {
+        this.save.gold += this.pvpQueue === 'arcade' ? 80 : 50;
+        this.save.diamonds += this.pvpQueue === 'arcade' ? 1 : 0;
+        rewardLine = this.pvpQueue === 'arcade' ? '+80 GOLD & +1 DIA (ARCADE)' : '+50 GOLD (CASUAL)';
+      } else {
+        rewardLine = `${this.pvpQueue.toUpperCase()} MATCH COMPLETE`;
+      }
+    }
+    writeSave(this.save);
+
     if (didWin) {
       synth.sfxWinFanfare();
-      this.save.gold += 100;
-      this.save.diamonds += 2;
-      writeSave(this.save);
       this.cameras.main.flash(350, 250, 204, 21);
-
       [0, 350, 700].forEach((delay, i) => {
         this.time.delayedCall(delay, () => {
           const px = cx + (i === 0 ? 0 : i === 1 ? -85 : 85);
@@ -1051,13 +1654,13 @@ class GameScene extends Phaser.Scene {
     const dim = this.add.graphics().setDepth(25);
     dim.fillStyle(0x05070a, 0.84).fillRect(0, 0, this.scale.width, this.scale.height);
 
-    const cardW = 324;
-    const cardH = 430;
+    const cardW = 326;
+    const cardH = 436;
     const card = this.add.graphics().setDepth(26);
     card.fillStyle(0x0f172a, 0.98).fillRoundedRect(cx - cardW / 2, cy - cardH / 2 + 10, cardW, cardH, 16);
     card.lineStyle(3, didWin ? 0xfacc15 : 0xf43f5e, 1).strokeRoundedRect(cx - cardW / 2, cy - cardH / 2 + 10, cardW, cardH, 16);
 
-    const titleTxt = this.add.text(cx, cy - 165, didWin ? 'YOU WIN!' : 'YOU LOSE', {
+    const titleTxt = this.add.text(cx, cy - 168, didWin ? 'YOU WIN!' : 'YOU LOSE', {
       fontFamily: 'monospace',
       fontSize: '42px',
       fontStyle: 'bold',
@@ -1066,32 +1669,25 @@ class GameScene extends Phaser.Scene {
       strokeThickness: 6
     }).setOrigin(0.5).setDepth(30).setScale(0.2);
 
-    this.tweens.add({
-      targets: titleTxt,
-      scale: 1,
-      duration: 420,
-      ease: 'Back.easeOut'
-    });
+    this.tweens.add({ targets: titleTxt, scale: 1, duration: 420, ease: 'Back.easeOut' });
 
-    const subStr = didWin
-      ? `VICTORY vs ${this.opponentId}\n+100 GOLD   |   +2 DIAMONDS`
-      : `DEFEATED BY ${this.opponentId}\nBETTER LUCK NEXT ROUND!`;
-    this.add.text(cx, cy - 108, subStr, {
+    const subStr = `${this.pvpQueue.toUpperCase()} vs ${this.opponentId}\n${rewardLine}`;
+    this.add.text(cx, cy - 110, subStr, {
       fontFamily: 'monospace',
-      fontSize: '12px',
+      fontSize: '11px',
       fontStyle: 'bold',
       color: didWin ? '#22c55e' : '#fca5a5',
       align: 'center',
-      lineSpacing: 4
+      lineSpacing: 5
     }).setOrigin(0.5).setDepth(30);
 
-    this.add.text(cx, cy - 68, `LINES CLEARED: ${this.linesCleared}   |   TIME: ${Math.floor(this.elapsedSec)}s`, {
+    this.add.text(cx, cy - 70, `LINES CLEARED: ${this.linesCleared}   |   TIME: ${Math.floor(this.elapsedSec)}s`, {
       fontFamily: 'monospace',
       fontSize: '11px',
       color: '#94a3b8'
     }).setOrigin(0.5).setDepth(30);
 
-    this.add.text(cx, cy - 42, 'SEND QUICK MESSAGE:', {
+    this.add.text(cx, cy - 44, 'SEND QUICK MESSAGE:', {
       fontFamily: 'monospace',
       fontSize: '10px',
       color: '#64748b'
@@ -1100,7 +1696,7 @@ class GameScene extends Phaser.Scene {
     const emotes = ['GG!', 'TOO EZ!', 'CLOSE!', 'AGAIN!'];
     emotes.forEach((msg, idx) => {
       const ex = cx - 114 + idx * 76;
-      const btn = makeButton(this, ex, cy - 16, 70, 30, msg, 0x1e293b, '#e2e8f0', () => {
+      const btn = makeButton(this, ex, cy - 18, 70, 30, msg, 0x1e293b, '#e2e8f0', () => {
         this.showFloatingEmote(`YOU: "${msg}"`, '#facc15');
         if (this.channel && !this.isBot) {
           this.channel.send({
@@ -1115,14 +1711,14 @@ class GameScene extends Phaser.Scene {
       btn.zone.setDepth(32);
     });
 
-    this.rematchStatusTxt = this.add.text(cx, cy + 20, 'READY FOR ANOTHER ROUND?', {
+    this.rematchStatusTxt = this.add.text(cx, cy + 18, 'READY FOR ANOTHER ROUND?', {
       fontFamily: 'monospace',
       fontSize: '11px',
       fontStyle: 'bold',
       color: '#94a3b8'
     }).setOrigin(0.5).setDepth(30);
 
-    const rematchBtn = makeButton(this, cx, cy + 56, 260, 44, 'REMATCH', 0x7c3aed, '#ffffff', () => {
+    const rematchBtn = makeButton(this, cx, cy + 54, 260, 44, 'REMATCH', 0x7c3aed, '#ffffff', () => {
       if (this.myRematchReady) return;
       this.myRematchReady = true;
       rematchBtn.txt.setText('REMATCH SENT ✓');
@@ -1142,20 +1738,20 @@ class GameScene extends Phaser.Scene {
     rematchBtn.txt.setDepth(31);
     rematchBtn.zone.setDepth(32);
 
-    const alreadyFriend = this.save.friends.includes(this.opponentId);
+    const alreadyFriend = this.save.friends.some(f => f.name === this.opponentId);
     const friendLabel = alreadyFriend ? `FRIEND ADDED (${this.opponentId}) ✓` : `ADD FRIEND (${this.opponentId})`;
     const friendBtn = makeButton(
       this,
       cx,
-      cy + 112,
+      cy + 110,
       260,
       40,
       friendLabel,
       alreadyFriend ? 0x059669 : 0x0284c7,
       '#ffffff',
       () => {
-        if (!this.save.friends.includes(this.opponentId)) {
-          this.save.friends.push(this.opponentId);
+        if (!this.save.friends.some(f => f.name === this.opponentId)) {
+          this.save.friends.push({ id: this.opponentId, name: this.opponentId, mmr: this.opponentMmr });
           writeSave(this.save);
           friendBtn.txt.setText(`FRIEND ADDED (${this.opponentId}) ✓`);
           this.showFloatingEmote(`ADDED ${this.opponentId} TO FRIENDS!`, '#22c55e');
@@ -1174,7 +1770,7 @@ class GameScene extends Phaser.Scene {
     friendBtn.txt.setDepth(31);
     friendBtn.zone.setDepth(32);
 
-    const exitModalBtn = makeButton(this, cx, cy + 166, 260, 40, 'EXIT TO MENU', 0x334155, '#f8fafc', () => {
+    const exitModalBtn = makeButton(this, cx, cy + 164, 260, 40, 'EXIT TO MENU', 0x334155, '#f8fafc', () => {
       this.leaveMultiplayer();
       this.scene.start('MenuScene');
     }, '13px');
@@ -1200,7 +1796,6 @@ class GameScene extends Phaser.Scene {
   }
 
   spawnPiece(forcedKey: string | null = null) {
-    // Prevent soft-drop carry-over onto the newly spawned piece
     this.softDropping = false;
     this.gestureAxis = 'NONE';
     this.lockDelayTimer = 0;
@@ -1239,7 +1834,6 @@ class GameScene extends Phaser.Scene {
     }
   }
 
-  // Resets the 1-second floor lock timer when sliding or rotating on the ground
   registerFloorAdjustment() {
     if (this.collides(this.currX, this.currY + 1, this.currMatrix) && this.lockMoveResets < this.MAX_LOCK_RESETS) {
       this.lockDelayTimer = 0;
@@ -1292,10 +1886,8 @@ class GameScene extends Phaser.Scene {
       const totalDx = p.x - startX;
       const totalDy = p.y - startY;
 
-      // 1. Determine axis lock after passing 14px deadzone
       if (this.gestureAxis === 'NONE') {
         if (Math.abs(totalDx) >= 14 || Math.abs(totalDy) >= 14) {
-          // Require clear downward intent before locking vertical; otherwise horizontal
           if (totalDy > 16 && Math.abs(totalDy) > Math.abs(totalDx) * 1.15) {
             this.gestureAxis = 'V';
           } else if (Math.abs(totalDx) >= 14) {
@@ -1305,7 +1897,6 @@ class GameScene extends Phaser.Scene {
         }
       }
 
-      // 2. Horizontal Axis Locked: Move columns cleanly without triggering drops
       if (this.gestureAxis === 'H') {
         const dx = p.x - lastMoveX;
         const stepThreshold = CELL * this.save.prefs.sensitivity;
@@ -1321,13 +1912,8 @@ class GameScene extends Phaser.Scene {
         }
       }
 
-      // 3. Vertical Axis Locked: Controlled soft drop (sideways drift completely ignored)
       if (this.gestureAxis === 'V') {
-        if (totalDy > 38) {
-          this.softDropping = true;
-        } else {
-          this.softDropping = false;
-        }
+        this.softDropping = totalDy > 38;
       }
     });
 
@@ -1341,14 +1927,12 @@ class GameScene extends Phaser.Scene {
       const dt = Math.max(p.time - startTime, 1);
       const velocityY = totalDy / dt;
 
-      // Fast vertical flick -> Straight Hard Drop to current column
       if (this.gestureAxis === 'V' && totalDy > 58 && velocityY > 0.68) {
         this.gestureAxis = 'NONE';
         this.hardDrop();
         return;
       }
 
-      // Clean single tap (no axis movement) -> Rotate Piece
       if (this.gestureAxis === 'NONE' && Math.abs(totalDx) < 14 && Math.abs(totalDy) < 14) {
         this.rotatePiece();
       }
@@ -1420,7 +2004,8 @@ class GameScene extends Phaser.Scene {
   lockPiece() {
     this.softDropping = false;
     this.lockDelayTimer = 0;
-    const spawnTwist = Math.random() < 0.28;
+    const twistRate = (this.mode === 'multiplayer' && this.pvpQueue === 'arcade' && this.arcadeMutator === 'TWIST_OVERLOAD') ? 0.65 : 0.28;
+    const spawnTwist = Math.random() < twistRate;
     const twists: TwistType[] = ['LASER', 'FREEZE', 'OMNIDOT', 'FOG', 'INVERT'];
     const chosenTwist = twists[Math.floor(Math.random() * twists.length)];
     let twistPlaced = false;
@@ -1463,7 +2048,8 @@ class GameScene extends Phaser.Scene {
       synth.sfxClear(this.combo);
 
       if (this.mode === 'multiplayer' && (cleared >= 2 || this.combo >= 3)) {
-        const garbageCount = cleared >= 4 ? 4 : cleared >= 2 ? cleared - 1 : 1;
+        let garbageCount = cleared >= 4 ? 4 : cleared >= 2 ? cleared - 1 : 1;
+        if (this.pvpQueue === 'arcade' && this.arcadeMutator === 'HYPER_GRAVITY') garbageCount *= 2;
         const debuff: TwistType | undefined = Math.random() < 0.25 ? (Math.random() < 0.5 ? 'FOG' : 'INVERT') : undefined;
         this.sendMultiplayerAttack(garbageCount, debuff);
         this.showBanner(`SENT ${garbageCount} GARBAGE!`, '#c084fc');
@@ -1502,6 +2088,7 @@ class GameScene extends Phaser.Scene {
 
     this.save.gold += goldAward;
     this.save.diamonds += diaAward;
+    this.save.profile.totalLines += this.linesCleared;
     writeSave(this.save);
 
     const starIcons = '★'.repeat(stars) + '☆'.repeat(3 - stars);
@@ -1566,6 +2153,18 @@ class GameScene extends Phaser.Scene {
     if (this.gameOver) return;
     this.elapsedSec += delta / 1000;
 
+    if (this.mode === 'multiplayer' && this.pvpQueue === 'arcade') {
+      this.arcadeCycleTimer += delta;
+      if (this.arcadeMutator === 'MIRROR_CURSE' && this.arcadeCycleTimer >= 15000) {
+        this.arcadeCycleTimer = 0;
+        this.invertTimer = 4000;
+        this.showBanner('MIRROR CURSE:\nCONTROLS INVERTED!', '#a855f7');
+      } else if (this.arcadeMutator === 'SUDDEN_DEATH' && this.arcadeCycleTimer >= 12000) {
+        this.arcadeCycleTimer = 0;
+        this.receiveGarbage(1);
+      }
+    }
+
     if (this.mode === 'multiplayer' && this.isBot) {
       this.botAttackTimer += delta;
       if (this.botAttackTimer >= 11000) {
@@ -1577,7 +2176,8 @@ class GameScene extends Phaser.Scene {
     if (this.mode === 'campaign' && this.stage) {
       this.topText.setText(`${this.linesCleared}/${this.stage.goalLines}L | ${Math.floor(this.elapsedSec)}s`);
     } else if (this.mode === 'multiplayer') {
-      this.topText.setText(this.isBot ? `BOT HP: ${this.botHp}%` : `vs ${this.opponentId}`);
+      const qTag = this.pvpQueue.toUpperCase();
+      this.topText.setText(this.isBot ? `[${qTag}] BOT: ${this.botHp}%` : `[${qTag}] vs ${this.opponentId}`);
     } else {
       this.topText.setText(`GOLD: ${this.save.gold}`);
     }
@@ -1589,12 +2189,15 @@ class GameScene extends Phaser.Scene {
     if (this.freezeTimer > 0) this.statusText.setText(`FREEZE: ${(this.freezeTimer / 1000).toFixed(1)}s`).setColor('#38bdf8');
     else if (this.invertTimer > 0) this.statusText.setText(`INVERTED: ${(this.invertTimer / 1000).toFixed(1)}s`).setColor('#a855f7');
     else if (this.fogTimer > 0) this.statusText.setText(`FOG: ${(this.fogTimer / 1000).toFixed(1)}s`).setColor('#f43f5e');
-    else this.statusText.setText(this.combo > 1 ? `${this.combo}x COMBO` : this.mode.toUpperCase()).setColor('#94a3b8');
+    else if (this.mode === 'multiplayer' && this.pvpQueue === 'arcade' && this.arcadeMutator) {
+      this.statusText.setText(this.arcadeMutator.replace('_', ' ')).setColor('#facc15');
+    } else {
+      this.statusText.setText(this.combo > 1 ? `${this.combo}x COMBO` : this.mode.toUpperCase()).setColor('#94a3b8');
+    }
 
     const isGrounded = this.collides(this.currX, this.currY + 1, this.currMatrix);
 
     if (isGrounded) {
-      // 1.0-Second Floor Lock Delay Window (allows sliding/rotating into tucks)
       this.lockDelayTimer += delta;
       if (this.lockDelayTimer >= this.LOCK_DELAY_MS) {
         this.lockPiece();
@@ -1603,7 +2206,6 @@ class GameScene extends Phaser.Scene {
       this.lockDelayTimer = 0;
       if (this.freezeTimer === 0 || this.softDropping) {
         this.dropTimer += delta;
-        // Controlled 95ms soft drop (accurate, never auto-slams)
         const speed = this.softDropping ? 95 : this.dropInterval;
         if (this.dropTimer >= speed) {
           this.dropTimer = 0;
@@ -1625,7 +2227,6 @@ class GameScene extends Phaser.Scene {
     const boardW = COLS * CELL;
     const boardH = ROWS * CELL;
 
-    // 3D Recessed Arena Well & Outer Frame
     this.boardGfx.fillStyle(0x060911, 0.88).fillRect(this.offsetX, this.offsetY, boardW, boardH);
     const frameColor = this.freezeTimer > 0 ? 0x38bdf8 : this.getEquippedColor('frame');
     this.boardGfx.lineStyle(3, shadeColor(frameColor, -35), 1).strokeRect(this.offsetX - 3, this.offsetY - 3, boardW + 6, boardH + 6);
@@ -1637,7 +2238,6 @@ class GameScene extends Phaser.Scene {
       for (let r = 1; r < ROWS; r++) this.boardGfx.lineBetween(this.offsetX, this.offsetY + r * CELL, this.offsetX + boardW, this.offsetY + r * CELL);
     }
 
-    // Locked 3D Board Cells
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
         const cell = this.board[r][c];
@@ -1652,7 +2252,6 @@ class GameScene extends Phaser.Scene {
       }
     }
 
-    // Ghost Piece
     if (this.save.prefs.ghost) {
       let ghostY = this.currY;
       while (!this.collides(this.currX, ghostY + 1, this.currMatrix)) ghostY++;
@@ -1663,7 +2262,6 @@ class GameScene extends Phaser.Scene {
       }
     }
 
-    // Active Piece (pulses gently during 1s lock delay window)
     const lockAlpha = this.lockDelayTimer > 0 ? 0.78 + Math.sin(this.lockDelayTimer * 0.025) * 0.22 : 1;
     for (let r = 0; r < this.currMatrix.length; r++) {
       for (let c = 0; c < this.currMatrix[r].length; c++) {
@@ -1671,7 +2269,6 @@ class GameScene extends Phaser.Scene {
       }
     }
 
-    // Subtle 1-Second Lock Delay Progress Bar under Board
     if (this.lockDelayTimer > 0) {
       const pct = Math.max(0, 1 - this.lockDelayTimer / this.LOCK_DELAY_MS);
       this.boardGfx.fillStyle(0x00f0f0, 0.85).fillRect(this.offsetX, this.offsetY + boardH + 5, boardW * pct, 3);
@@ -1710,5 +2307,16 @@ new Phaser.Game({
   backgroundColor: '#070a10',
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   fps: { target: 90, forceSetTimeOut: false },
-  scene: [MenuScene, LobbyScene, CampaignScene, ShopScene, PrefsScene, GameScene]
+  scene: [
+    MenuScene,
+    LobbyScene,
+    LeaderboardScene,
+    GlobalChatScene,
+    AccountScene,
+    ProfileScene,
+    CampaignScene,
+    ShopScene,
+    PrefsScene,
+    GameScene
+  ]
 });
