@@ -30,7 +30,6 @@ export const AVATAR_FRAMES = [
   { id: 'emerald_rune', name: 'EMERALD RUNE', primary: 0x4ade80, secondary: 0x166534, glow: 0xdcfce7 }
 ];
 
-// --- CUSTOM TIER RANK CREST RENDERER (BRONZE -> GRANDMASTER) ---
 export function drawRankCrestBadge(gfx: any, cx: number, cy: number, mmr: number) {
   let tier = 'BRONZE';
   let mainCol = 0xd97706;
@@ -70,12 +69,10 @@ export function drawRankCrestBadge(gfx: any, cx: number, cy: number, mmr: number
     gemCol = 0x94a3b8;
   }
 
-  // Outer aura glow for Gold+
   if (mmr >= 1200) {
     gfx.fillStyle(mainCol, 0.22).fillCircle(cx, cy, 32);
   }
 
-  // Side armored wings (Silver+)
   if (mmr >= 1050) {
     gfx.fillStyle(darkCol, 1);
     gfx.fillTriangle(cx - 14, cy - 6, cx - 34, cy - 16, cx - 22, cy + 8);
@@ -85,14 +82,12 @@ export function drawRankCrestBadge(gfx: any, cx: number, cy: number, mmr: number
     gfx.fillTriangle(cx + 14, cy - 4, cx + 30, cy - 13, cx + 20, cy + 5);
   }
 
-  // Upper wing blades (Diamond & Grandmaster)
   if (mmr >= 1700) {
     gfx.fillStyle(lightCol, 0.95);
     gfx.fillTriangle(cx - 16, cy - 12, cx - 36, cy - 26, cx - 24, cy - 4);
     gfx.fillTriangle(cx + 16, cy - 12, cx + 36, cy - 26, cx + 24, cy - 4);
   }
 
-  // Shield base
   gfx.fillStyle(darkCol, 1);
   gfx.beginPath();
   gfx.moveTo(cx, cy - 24);
@@ -104,7 +99,6 @@ export function drawRankCrestBadge(gfx: any, cx: number, cy: number, mmr: number
   gfx.closePath();
   gfx.fillPath();
 
-  // Inner metallic shield face
   gfx.fillStyle(mainCol, 1);
   gfx.beginPath();
   gfx.moveTo(cx, cy - 20);
@@ -118,7 +112,6 @@ export function drawRankCrestBadge(gfx: any, cx: number, cy: number, mmr: number
 
   gfx.lineStyle(1.5, lightCol, 0.95).strokePath();
 
-  // Top Crown Spikes (Platinum+)
   if (mmr >= 1450) {
     gfx.fillStyle(lightCol, 1);
     gfx.fillTriangle(cx - 10, cy - 20, cx - 12, cy - 30, cx - 4, cy - 21);
@@ -126,7 +119,6 @@ export function drawRankCrestBadge(gfx: any, cx: number, cy: number, mmr: number
     gfx.fillTriangle(cx + 4, cy - 21, cx + 12, cy - 30, cx + 10, cy - 20);
   }
 
-  // Center faceted jewel core
   gfx.fillStyle(gemCol, 1);
   gfx.fillTriangle(cx, cy - 9, cx + 8, cy, cx, cy + 9);
   gfx.fillTriangle(cx, cy - 9, cx - 8, cy, cx, cy + 9);
@@ -136,17 +128,14 @@ export function drawRankCrestBadge(gfx: any, cx: number, cy: number, mmr: number
   return { tier, color: '#' + mainCol.toString(16).padStart(6, '0') };
 }
 
-// --- ORNATE AVATAR PORTRAIT FRAME RENDERER ---
 export function drawAvatarFrameDecoration(gfx: any, x: number, y: number, size: number, frameId: string) {
   const def = AVATAR_FRAMES.find(f => f.id === frameId) || AVATAR_FRAMES[0];
 
-  // Outer shadow & glowing aura
   gfx.fillStyle(0x000000, 0.6).fillRoundedRect(x - 2, y + 2, size + 4, size + 4, 12);
   gfx.lineStyle(4, def.secondary, 1).strokeRoundedRect(x - 2, y - 2, size + 4, size + 4, 12);
   gfx.lineStyle(2.5, def.primary, 1).strokeRoundedRect(x, y, size, size, 10);
   gfx.lineStyle(1, def.glow, 0.9).strokeRoundedRect(x + 2, y + 2, size - 4, size - 4, 8);
 
-  // Corner studs / crown accents
   const cx = x + size / 2;
   if (def.id === 'void_crown' || def.id === 'crest_gold') {
     gfx.fillStyle(def.primary, 1);
@@ -162,8 +151,9 @@ export function drawAvatarFrameDecoration(gfx: any, x: number, y: number, size: 
   }
 }
 
-// --- HTML DOM AVATAR OVERLAY (SUPPORTS ANIMATED GIFS & CUSTOM IMAGES) ---
+// --- HTML DOM AVATAR OVERLAY (PERSISTS ACROSS SCENE RESTARTS) ---
 export class AvatarDomOverlay {
+  private static activeEl: HTMLDivElement | null = null;
   private wrapper: HTMLDivElement | null = null;
   private img: HTMLImageElement | null = null;
   private fileInput: HTMLInputElement | null = null;
@@ -175,10 +165,12 @@ export class AvatarDomOverlay {
     gameY: number,
     size: number,
     currentDataUrl: string,
-    onUpload: (dataUrl: string) => void
+    onUpload: (dataUrl: string) => boolean
   ) {
     this.scene = scene;
-    this.destroy();
+    if (AvatarDomOverlay.activeEl && AvatarDomOverlay.activeEl.parentNode) {
+      AvatarDomOverlay.activeEl.parentNode.removeChild(AvatarDomOverlay.activeEl);
+    }
 
     this.wrapper = document.createElement('div');
     this.wrapper.style.position = 'fixed';
@@ -222,10 +214,9 @@ export class AvatarDomOverlay {
     this.fileInput.addEventListener('change', () => {
       const file = this.fileInput?.files?.[0];
       if (!file) return;
-      // Limit to 1.8MB so localStorage & GIF playback stay silky smooth
-      if (file.size > 1.8 * 1024 * 1024) {
+      if (file.size > 1.5 * 1024 * 1024) {
         badge.style.display = 'block';
-        badge.innerText = 'MAX 1.8MB!';
+        badge.innerText = 'MAX 1.5MB!';
         badge.style.color = '#f43f5e';
         return;
       }
@@ -233,10 +224,16 @@ export class AvatarDomOverlay {
       reader.onload = () => {
         const result = String(reader.result || '');
         if (result && this.img) {
-          this.img.src = result;
-          this.img.style.display = 'block';
-          badge.style.display = 'none';
-          onUpload(result);
+          const savedOk = onUpload(result);
+          if (savedOk) {
+            this.img.src = result;
+            this.img.style.display = 'block';
+            badge.style.display = 'none';
+          } else {
+            badge.style.display = 'block';
+            badge.innerText = 'FILE TOO\nLARGE!';
+            badge.style.color = '#f43f5e';
+          }
         }
       };
       reader.readAsDataURL(file);
@@ -246,6 +243,7 @@ export class AvatarDomOverlay {
     this.wrapper.appendChild(badge);
     this.wrapper.appendChild(this.fileInput);
     document.body.appendChild(this.wrapper);
+    AvatarDomOverlay.activeEl = this.wrapper;
 
     const reposition = () => {
       const canvas = this.scene.game?.canvas;
@@ -271,16 +269,19 @@ export class AvatarDomOverlay {
     if (this.wrapper && this.wrapper.parentNode) {
       this.wrapper.parentNode.removeChild(this.wrapper);
     }
+    if (AvatarDomOverlay.activeEl === this.wrapper) {
+      AvatarDomOverlay.activeEl = null;
+    }
     this.wrapper = null;
     this.img = null;
     this.fileInput = null;
   }
 }
 
-// --- REAL-TIME FRIEND REQUEST NOTIFICATION MANAGER ---
-// --- REAL-TIME FRIEND REQUEST NOTIFICATION MANAGER ---
+// --- HYBRID REALTIME + POSTGRES SOCIAL & MUTUAL FRIENDS MANAGER ---
 export class SocialRealtimeHub {
   private static channel: any = null;
+  private static currentUser = '';
   private static onlineUsers = new Set<string>();
   private static onIncomingReqCb: ((req: FriendRequest) => void) | null = null;
   private static onFriendAcceptedCb: ((friend: FriendEntry) => void) | null = null;
@@ -298,6 +299,13 @@ export class SocialRealtimeHub {
     if (onPresenceUpdate) this.onPresenceUpdateCb = onPresenceUpdate;
     if (onFriendAccepted) this.onFriendAcceptedCb = onFriendAccepted;
 
+    // Re-initialize presence key if username changed (e.g. Guest -> Logged In or Display Name edit)
+    if (this.channel && this.currentUser !== myUsername) {
+      sbClient.removeChannel(this.channel);
+      this.channel = null;
+    }
+
+    this.currentUser = myUsername;
     if (this.channel) return;
 
     this.channel = sbClient.channel('global_social_hub', {
@@ -309,7 +317,7 @@ export class SocialRealtimeHub {
 
     this.channel
       .on('broadcast', { event: 'friend_request' }, ({ payload }: any) => {
-        if (payload.toName === myUsername && this.onIncomingReqCb) {
+        if (payload.toName === this.currentUser && this.onIncomingReqCb) {
           this.onIncomingReqCb({
             fromId: payload.fromId || payload.fromName,
             fromName: payload.fromName,
@@ -319,7 +327,7 @@ export class SocialRealtimeHub {
         }
       })
       .on('broadcast', { event: 'friend_accept' }, ({ payload }: any) => {
-        if (payload.toName === myUsername) {
+        if (payload.toName === this.currentUser) {
           if (this.onFriendAcceptedCb) {
             this.onFriendAcceptedCb({
               id: payload.fromId || payload.fromName,
@@ -346,21 +354,104 @@ export class SocialRealtimeHub {
     return this.onlineUsers.has(username);
   }
 
-  static sendFriendRequest(fromId: string, fromName: string, fromMmr: number, toName: string) {
-    if (!this.channel) return;
-    this.channel.send({
-      type: 'broadcast',
-      event: 'friend_request',
-      payload: { fromId, fromName, fromMmr, toName }
-    });
+  static async sendFriendRequest(sbClient: any, fromId: string, fromName: string, fromMmr: number, toName: string) {
+    if (sbClient) {
+      try {
+        await sbClient.from('friend_requests').upsert(
+          { from_id: fromId, from_name: fromName, from_mmr: fromMmr, to_name: toName },
+          { onConflict: 'from_name,to_name' }
+        );
+      } catch {}
+    }
+    if (this.channel) {
+      this.channel.send({
+        type: 'broadcast',
+        event: 'friend_request',
+        payload: { fromId, fromName, fromMmr, toName }
+      });
+    }
   }
 
-  static sendFriendAccepted(fromId: string, fromName: string, fromMmr: number, toName: string) {
-    if (!this.channel) return;
-    this.channel.send({
-      type: 'broadcast',
-      event: 'friend_accept',
-      payload: { fromId, fromName, fromMmr, toName }
-    });
+  static async acceptFriendRequest(
+    sbClient: any,
+    myId: string,
+    myName: string,
+    myMmr: number,
+    req: FriendRequest
+  ) {
+    if (sbClient) {
+      try {
+        const [a, b] = myName < req.fromName
+          ? [{ name: myName, id: myId, mmr: myMmr }, { name: req.fromName, id: req.fromId, mmr: req.fromMmr }]
+          : [{ name: req.fromName, id: req.fromId, mmr: req.fromMmr }, { name: myName, id: myId, mmr: myMmr }];
+
+        await sbClient.from('friendships').upsert(
+          {
+            user_a: a.name,
+            user_a_id: a.id,
+            user_a_mmr: a.mmr,
+            user_b: b.name,
+            user_b_id: b.id,
+            user_b_mmr: b.mmr
+          },
+          { onConflict: 'user_a,user_b' }
+        );
+        await sbClient.from('friend_requests').delete().eq('from_name', req.fromName).eq('to_name', myName);
+      } catch {}
+    }
+    if (this.channel) {
+      this.channel.send({
+        type: 'broadcast',
+        event: 'friend_accept',
+        payload: { fromId: myId, fromName: myName, fromMmr: myMmr, toName: req.fromName }
+      });
+    }
+  }
+
+  static async declineFriendRequest(sbClient: any, myName: string, fromName: string) {
+    if (!sbClient) return;
+    try {
+      await sbClient.from('friend_requests').delete().eq('from_name', fromName).eq('to_name', myName);
+    } catch {}
+  }
+
+  static async removeMutualFriend(sbClient: any, myName: string, friendName: string) {
+    if (!sbClient) return;
+    try {
+      await sbClient
+        .from('friendships')
+        .delete()
+        .or(`and(user_a.eq.${myName},user_b.eq.${friendName}),and(user_a.eq.${friendName},user_b.eq.${myName})`);
+    } catch {}
+  }
+
+  static async syncFromCloud(sbClient: any, myName: string): Promise<{ friends: FriendEntry[]; requests: FriendRequest[] } | null> {
+    if (!sbClient || !myName) return null;
+    try {
+      const [{ data: fRows }, { data: rRows }] = await Promise.all([
+        sbClient.from('friendships').select('*').or(`user_a.eq.${myName},user_b.eq.${myName}`),
+        sbClient.from('friend_requests').select('*').eq('to_name', myName)
+      ]);
+
+      const friends: FriendEntry[] = (fRows || []).map((row: any) => {
+        const iAmA = row.user_a === myName;
+        return {
+          id: iAmA ? row.user_b_id : row.user_a_id,
+          name: iAmA ? row.user_b : row.user_a,
+          mmr: iAmA ? row.user_b_mmr : row.user_a_mmr
+        };
+      });
+
+      const requests: FriendRequest[] = (rRows || []).map((row: any) => ({
+        fromId: row.from_id,
+        fromName: row.from_name,
+        fromMmr: row.from_mmr || 1000,
+        sentAt: new Date(row.created_at).getTime()
+      }));
+
+      return { friends, requests };
+    } catch {
+      return null;
+    }
   }
 }
