@@ -278,12 +278,26 @@ export class AvatarDomOverlay {
 }
 
 // --- REAL-TIME FRIEND REQUEST NOTIFICATION MANAGER ---
+// --- REAL-TIME FRIEND REQUEST NOTIFICATION MANAGER ---
 export class SocialRealtimeHub {
   private static channel: any = null;
   private static onlineUsers = new Set<string>();
+  private static onIncomingReqCb: ((req: FriendRequest) => void) | null = null;
+  private static onFriendAcceptedCb: ((friend: FriendEntry) => void) | null = null;
+  private static onPresenceUpdateCb: (() => void) | null = null;
 
-  static init(sbClient: any, myUsername: string, onIncomingRequest: (req: FriendRequest) => void, onPresenceUpdate?: () => void) {
+  static init(
+    sbClient: any,
+    myUsername: string,
+    onIncomingRequest: (req: FriendRequest) => void,
+    onPresenceUpdate?: () => void,
+    onFriendAccepted?: (friend: FriendEntry) => void
+  ) {
     if (!sbClient || !myUsername) return;
+    this.onIncomingReqCb = onIncomingRequest;
+    if (onPresenceUpdate) this.onPresenceUpdateCb = onPresenceUpdate;
+    if (onFriendAccepted) this.onFriendAcceptedCb = onFriendAccepted;
+
     if (this.channel) return;
 
     this.channel = sbClient.channel('global_social_hub', {
@@ -295,8 +309,8 @@ export class SocialRealtimeHub {
 
     this.channel
       .on('broadcast', { event: 'friend_request' }, ({ payload }: any) => {
-        if (payload.toName === myUsername) {
-          onIncomingRequest({
+        if (payload.toName === myUsername && this.onIncomingReqCb) {
+          this.onIncomingReqCb({
             fromId: payload.fromId || payload.fromName,
             fromName: payload.fromName,
             fromMmr: payload.fromMmr || 1000,
@@ -305,14 +319,21 @@ export class SocialRealtimeHub {
         }
       })
       .on('broadcast', { event: 'friend_accept' }, ({ payload }: any) => {
-        if (payload.toName === myUsername && onPresenceUpdate) {
-          onPresenceUpdate();
+        if (payload.toName === myUsername) {
+          if (this.onFriendAcceptedCb) {
+            this.onFriendAcceptedCb({
+              id: payload.fromId || payload.fromName,
+              name: payload.fromName,
+              mmr: payload.fromMmr || 1000
+            });
+          }
+          if (this.onPresenceUpdateCb) this.onPresenceUpdateCb();
         }
       })
       .on('presence', { event: 'sync' }, () => {
         const state = this.channel.presenceState();
         this.onlineUsers = new Set(Object.keys(state));
-        if (onPresenceUpdate) onPresenceUpdate();
+        if (this.onPresenceUpdateCb) this.onPresenceUpdateCb();
       })
       .subscribe(async (status: string) => {
         if (status === 'SUBSCRIBED') {
@@ -334,12 +355,12 @@ export class SocialRealtimeHub {
     });
   }
 
-  static sendFriendAccepted(fromName: string, toName: string) {
+  static sendFriendAccepted(fromId: string, fromName: string, fromMmr: number, toName: string) {
     if (!this.channel) return;
     this.channel.send({
       type: 'broadcast',
       event: 'friend_accept',
-      payload: { fromName, toName }
+      payload: { fromId, fromName, fromMmr, toName }
     });
   }
 }
