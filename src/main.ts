@@ -3,6 +3,7 @@ declare const supabase: any;
 
 const SUPABASE_URL = 'https://pcremuzjtfaaehurznug.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBjcmVtdXpqdGZhYWVodXJ6bnVnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NTIzMTgsImV4cCI6MjExMTQyODMxOH0.u3sVEnVwiEeVT29B_4LFHdNJ4ACrIl-c1hYvMVgxKbw';
+const REDIRECT_URL = 'https://nazerivahid7-afk.github.io/block-protocol/';
 
 const sbClient = (SUPABASE_URL.startsWith('http') && typeof supabase !== 'undefined')
   ? supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
@@ -16,8 +17,8 @@ const CELL = 25;
 interface PlayerProfile {
   id: string;
   username: string;
-  email?: string;
-  isGuest: boolean;
+  email: string;
+  authMode: 'none' | 'guest' | 'google' | 'email';
   mmr: number;
   peakMmr: number;
   wins: number;
@@ -38,8 +39,6 @@ interface SaveData {
   profile: PlayerProfile;
 }
 
-const DEFAULT_ID = 'LOWKIN_' + Math.random().toString(36).substring(2, 6).toUpperCase();
-
 const DEFAULT_SAVE: SaveData = {
   gold: 100,
   diamonds: 10,
@@ -49,9 +48,10 @@ const DEFAULT_SAVE: SaveData = {
   prefs: { ghost: true, grid: true, sensitivity: 0.9 },
   friends: [],
   profile: {
-    id: DEFAULT_ID,
-    username: DEFAULT_ID,
-    isGuest: true,
+    id: '',
+    username: '',
+    email: '',
+    authMode: 'none',
     mmr: 1000,
     peakMmr: 1000,
     wins: 0,
@@ -64,7 +64,7 @@ const DEFAULT_SAVE: SaveData = {
 
 function loadSave(): SaveData {
   try {
-    const raw = localStorage.getItem('block_protocol_save_v2');
+    const raw = localStorage.getItem('block_protocol_save_v4');
     if (raw) {
       const parsed = JSON.parse(raw);
       return {
@@ -81,12 +81,14 @@ function loadSave(): SaveData {
 }
 
 function writeSave(data: SaveData) {
-  localStorage.setItem('block_protocol_save_v2', JSON.stringify(data));
-  syncProfileToCloud(data.profile);
+  localStorage.setItem('block_protocol_save_v4', JSON.stringify(data));
+  if (data.profile.authMode !== 'none' && data.profile.id) {
+    syncProfileToCloud(data.profile);
+  }
 }
 
 async function syncProfileToCloud(p: PlayerProfile) {
-  if (!sbClient) return;
+  if (!sbClient || p.authMode === 'none' || !p.id) return;
   try {
     await sbClient.from('profiles').upsert({
       id: p.id,
@@ -99,6 +101,36 @@ async function syncProfileToCloud(p: PlayerProfile) {
       updated_at: new Date().toISOString()
     });
   } catch {}
+}
+
+async function checkActiveSession(): Promise<SaveData> {
+  const save = loadSave();
+  if (!sbClient) return save;
+  try {
+    const { data } = await sbClient.auth.getSession();
+    const user = data?.session?.user;
+    if (user) {
+      save.profile.id = user.id;
+      save.profile.email = user.email || '';
+      save.profile.authMode = user.app_metadata?.provider === 'google' ? 'google' : 'email';
+
+      const { data: prof } = await sbClient.from('profiles').select('*').eq('id', user.id).single();
+      if (prof) {
+        save.profile.username = prof.username;
+        save.profile.mmr = prof.mmr ?? save.profile.mmr;
+        save.profile.peakMmr = Math.max(save.profile.peakMmr, save.profile.mmr);
+        save.profile.wins = prof.wins ?? save.profile.wins;
+        save.profile.losses = prof.losses ?? save.profile.losses;
+        if (prof.avatar_color) save.profile.avatarColor = prof.avatar_color;
+        if (prof.bio) save.profile.bio = prof.bio;
+      } else if (!save.profile.username) {
+        const metaName = user.user_metadata?.full_name || user.email?.split('@')[0] || 'PLAYER';
+        save.profile.username = metaName.replace(/[^a-zA-Z0-9_]/g, '').toUpperCase().substring(0, 14) || 'PLAYER';
+      }
+      writeSave(save);
+    }
+  } catch {}
+  return save;
 }
 
 function getRankBadge(mmr: number): { title: string; color: string } {
@@ -416,7 +448,193 @@ function makeButton(
 }
 
 // ==========================================
-// 1. 3D ANIMATED MAIN MENU SCENE
+// 1. FIRST-RUN LOGIN GATE SCENE (OPENS FIRST!)
+// ==========================================
+class LoginScene extends Phaser.Scene {
+  backdrop!: LiveCyberBackdrop;
+  statusTxt!: any;
+  forceStay = false;
+
+  constructor() { super('LoginScene'); }
+
+  init(data?: any) {
+    this.forceStay = !!data?.forceStay;
+  }
+
+  async create() {
+    const cx = this.scale.width / 2;
+    this.backdrop = new LiveCyberBackdrop(this, true);
+
+    this.add.text(cx + 4, 88, 'BLOCK\nPROTOCOL', {
+      fontFamily: 'monospace', fontSize: '40px', fontStyle: 'bold', color: '#0284c7', align: 'center'
+    }).setOrigin(0.5);
+
+    this.add.text(cx, 83, 'BLOCK\nPROTOCOL', {
+      fontFamily: 'monospace', fontSize: '40px', fontStyle: 'bold', color: '#00f0f0', align: 'center',
+      stroke: '#090d16', strokeThickness: 5
+    }).setOrigin(0.5);
+
+    this.add.text(cx, 154, 'COMPETITIVE BLOCK ARENA', {
+      fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: '#facc15'
+    }).setOrigin(0.5);
+
+    const panel = this.add.graphics();
+    panel.fillStyle(0x0f172a, 0.92).fillRoundedRect(20, 184, this.scale.width - 40, 390, 16);
+    panel.lineStyle(1.5, 0x38bdf8, 0.45).strokeRoundedRect(20, 184, this.scale.width - 40, 390, 16);
+
+    this.add.text(cx, 212, 'PLAYER AUTHENTICATION', {
+      fontFamily: 'monospace', fontSize: '15px', fontStyle: 'bold', color: '#ffffff'
+    }).setOrigin(0.5);
+
+    this.statusTxt = this.add.text(cx, 246, 'Checking saved session...', {
+      fontFamily: 'monospace', fontSize: '11px', color: '#38bdf8', align: 'center', wordWrap: { width: 290 }
+    }).setOrigin(0.5);
+
+    // Check if returning from Google OAuth or already logged in
+    const save = await checkActiveSession();
+    if (!this.forceStay && save.profile.authMode !== 'none' && save.profile.username) {
+      this.statusTxt.setText(`Signed in as ${save.profile.username} — Entering Arena...`).setColor('#22c55e');
+      this.time.delayedCall(450, () => this.scene.start('MenuScene'));
+      return;
+    }
+
+    this.statusTxt.setText('Sign in or register to sync MMR, Ranks & Friends').setColor('#94a3b8');
+
+    // 1. GOOGLE LOGIN
+    makeButton(this, cx, 304, 276, 50, 'G  CONTINUE WITH GOOGLE', 0xffffff, '#0f172a', async () => {
+      if (!sbClient) {
+        this.statusTxt.setText('Supabase client missing in index.html').setColor('#f43f5e');
+        return;
+      }
+      this.statusTxt.setText('Connecting to Google...').setColor('#38bdf8');
+      const { error } = await sbClient.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: REDIRECT_URL }
+      });
+      if (error) {
+        this.statusTxt.setText(`Google Login Error: ${error.message}`).setColor('#f43f5e');
+      }
+    }, '14px');
+
+    // 2. EMAIL LOGIN
+    makeButton(this, cx, 368, 276, 46, 'LOGIN WITH EMAIL', 0x2563eb, '#ffffff', async () => {
+      if (!sbClient) {
+        this.statusTxt.setText('Supabase client missing in index.html').setColor('#f43f5e');
+        return;
+      }
+      const email = window.prompt('Enter your Email:');
+      if (!email || !email.trim()) return;
+      const password = window.prompt('Enter your Password:');
+      if (!password) return;
+
+      this.statusTxt.setText('Logging in...').setColor('#facc15');
+      const { data, error } = await sbClient.auth.signInWithPassword({
+        email: email.trim(),
+        password
+      });
+
+      if (error) {
+        this.statusTxt.setText(`Login Failed: ${error.message}`).setColor('#f43f5e');
+        return;
+      }
+
+      if (data?.user) {
+        const s = loadSave();
+        s.profile.id = data.user.id;
+        s.profile.email = data.user.email || email.trim();
+        s.profile.authMode = 'email';
+
+        const { data: prof } = await sbClient.from('profiles').select('*').eq('id', data.user.id).single();
+        if (prof) {
+          s.profile.username = prof.username;
+          s.profile.mmr = prof.mmr ?? 1000;
+          s.profile.peakMmr = Math.max(s.profile.peakMmr, s.profile.mmr);
+          s.profile.wins = prof.wins ?? 0;
+          s.profile.losses = prof.losses ?? 0;
+          if (prof.avatar_color) s.profile.avatarColor = prof.avatar_color;
+          if (prof.bio) s.profile.bio = prof.bio;
+        } else {
+          s.profile.username = email.trim().split('@')[0].toUpperCase().substring(0, 14);
+        }
+        writeSave(s);
+        this.statusTxt.setText(`Welcome, ${s.profile.username}!`).setColor('#22c55e');
+        this.time.delayedCall(600, () => this.scene.start('MenuScene'));
+      }
+    }, '14px');
+
+    // 3. REGISTER NEW EMAIL ACCOUNT
+    makeButton(this, cx, 428, 276, 46, 'REGISTER NEW ACCOUNT', 0x7c3aed, '#ffffff', async () => {
+      if (!sbClient) {
+        this.statusTxt.setText('Supabase client missing in index.html').setColor('#f43f5e');
+        return;
+      }
+      const email = window.prompt('Enter Email for Registration:');
+      if (!email || !email.trim()) return;
+      const password = window.prompt('Create Password (min 6 characters):');
+      if (!password || password.length < 6) {
+        this.statusTxt.setText('Password must be at least 6 characters.').setColor('#f43f5e');
+        return;
+      }
+      const defaultName = email.trim().split('@')[0].toUpperCase().substring(0, 14);
+      const handle = window.prompt('Choose your Arena Display Name:', defaultName) || defaultName;
+
+      this.statusTxt.setText('Registering account...').setColor('#facc15');
+      const { data, error } = await sbClient.auth.signUp({
+        email: email.trim(),
+        password,
+        options: { emailRedirectTo: REDIRECT_URL }
+      });
+
+      if (error) {
+        this.statusTxt.setText(`Register Error: ${error.message}`).setColor('#f43f5e');
+        return;
+      }
+
+      if (data?.user) {
+        const s = loadSave();
+        s.profile.id = data.user.id;
+        s.profile.email = data.user.email || email.trim();
+        s.profile.username = handle.trim().toUpperCase().substring(0, 14) || defaultName;
+        s.profile.authMode = 'email';
+        writeSave(s);
+
+        if (data.session) {
+          this.statusTxt.setText(`Registered! Welcome ${s.profile.username}`).setColor('#22c55e');
+          this.time.delayedCall(700, () => this.scene.start('MenuScene'));
+        } else {
+          this.statusTxt.setText('Check your Email to confirm, then tap LOGIN WITH EMAIL!').setColor('#facc15');
+        }
+      }
+    }, '14px');
+
+    this.add.text(cx, 474, '────────────  OR  ────────────', {
+      fontFamily: 'monospace', fontSize: '11px', color: '#475569'
+    }).setOrigin(0.5);
+
+    // 4. ENTER AS GUEST
+    makeButton(this, cx, 520, 276, 44, 'ENTER AS GUEST', 0x1e293b, '#cbd5e1', () => {
+      const s = loadSave();
+      const guestTag = 'GUEST_' + Math.random().toString(36).substring(2, 6).toUpperCase();
+      s.profile.id = guestTag;
+      s.profile.username = guestTag;
+      s.profile.email = '';
+      s.profile.authMode = 'guest';
+      writeSave(s);
+      this.scene.start('MenuScene');
+    }, '14px');
+
+    this.add.text(cx, 616, 'v1.0 • Lowkin Games', {
+      fontFamily: 'monospace', fontSize: '11px', color: '#475569'
+    }).setOrigin(0.5);
+  }
+
+  update(_: number, delta: number) {
+    this.backdrop.update(delta, this.scale.width, this.scale.height);
+  }
+}
+
+// ==========================================
+// 2. 3D ANIMATED MAIN MENU SCENE (LOCKED BEHIND LOGIN)
 // ==========================================
 class MenuScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
@@ -427,6 +645,13 @@ class MenuScene extends Phaser.Scene {
 
   create() {
     const save = loadSave();
+
+    // Hard guard: players cannot access MenuScene without logging in or entering as Guest
+    if (save.profile.authMode === 'none' || !save.profile.username) {
+      this.scene.start('LoginScene');
+      return;
+    }
+
     const cx = this.scale.width / 2;
     this.backdrop = new LiveCyberBackdrop(this, true);
 
@@ -439,13 +664,14 @@ class MenuScene extends Phaser.Scene {
 
     const rank = getRankBadge(save.profile.mmr);
     const wr = getWinRate(save.profile.wins, save.profile.losses);
+    const modeTag = save.profile.authMode === 'guest' ? 'GUEST' : rank.title;
     makeButton(
       this,
       cx,
       68,
       this.scale.width - 24,
       34,
-      `${save.profile.username}  [${rank.title} • ${save.profile.mmr} MMR • ${wr} WR]`,
+      `${save.profile.username}  [${modeTag} • ${save.profile.mmr} MMR • ${wr} WR]`,
       0x1e293b,
       rank.color,
       () => this.scene.start('ProfileScene'),
@@ -498,9 +724,21 @@ class MenuScene extends Phaser.Scene {
       this.scene.start('ShopScene');
     }, '12px');
 
-    const authLabel = save.profile.isGuest ? 'SIGN IN / SIGN UP ACCOUNT' : `ACCOUNT: ${save.profile.email || save.profile.username}`;
-    makeButton(this, cx, 514, 276, 40, authLabel, 0x0f172a, '#38bdf8', () => {
-      this.scene.start('AccountScene');
+    const accountBtnLabel = save.profile.authMode === 'guest'
+      ? 'LINK GOOGLE / EMAIL ACCOUNT'
+      : `SIGN OUT (${save.profile.authMode.toUpperCase()})`;
+    makeButton(this, cx, 514, 276, 40, accountBtnLabel, save.profile.authMode === 'guest' ? 0x0f172a : 0x7f1d1d, '#38bdf8', async () => {
+      if (save.profile.authMode === 'guest') {
+        this.scene.start('LoginScene', { forceStay: true });
+      } else {
+        if (sbClient) await sbClient.auth.signOut();
+        save.profile.authMode = 'none';
+        save.profile.id = '';
+        save.profile.username = '';
+        save.profile.email = '';
+        writeSave(save);
+        this.scene.start('LoginScene', { forceStay: true });
+      }
     }, '12px');
 
     makeButton(this, cx - 64, 568, 146, 36, 'CONTROLS & PREFS', 0x1e293b, '#cbd5e1', () => {
@@ -520,7 +758,7 @@ class MenuScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 2. MULTIPLAYER ARENA LOBBY (CASUAL, RANKED MMR & ARCADE)
+// 3. MULTIPLAYER ARENA LOBBY (CASUAL, RANKED MMR & ARCADE)
 // ==========================================
 class LobbyScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
@@ -727,11 +965,10 @@ class LobbyScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 3. GLOBAL RANKED LEADERBOARD SCENE
+// 4. GLOBAL RANKED LEADERBOARD SCENE
 // ==========================================
 class LeaderboardScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
-  entries: { username: string; mmr: number; wins: number; losses: number }[] = [];
   statusTxt!: any;
 
   constructor() { super('LeaderboardScene'); }
@@ -754,14 +991,14 @@ class LeaderboardScene extends Phaser.Scene {
     ];
 
     this.renderRows(baseline, save.profile.username);
-    this.fetchCloudLeaderboard(baseline, save.profile.username);
+    this.fetchCloudLeaderboard(save.profile.username);
 
     makeButton(this, cx, 635, 180, 42, '< BACK TO MENU', 0x334155, '#ffffff', () => {
       this.scene.start('MenuScene');
     });
   }
 
-  async fetchCloudLeaderboard(fallback: any[], myName: string) {
+  async fetchCloudLeaderboard(myName: string) {
     if (!sbClient) {
       this.statusTxt.setText('SEASON 1 ARENA STANDINGS').setColor('#94a3b8');
       return;
@@ -829,7 +1066,7 @@ class LeaderboardScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 4. REAL-TIME GLOBAL CHAT SCENE
+// 5. REAL-TIME GLOBAL CHAT SCENE
 // ==========================================
 class GlobalChatScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
@@ -928,118 +1165,6 @@ class GlobalChatScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 5. SIGN IN / SIGN UP ACCOUNT SCENE
-// ==========================================
-class AccountScene extends Phaser.Scene {
-  backdrop!: LiveCyberBackdrop;
-  statusTxt!: any;
-
-  constructor() { super('AccountScene'); }
-
-  create() {
-    const save = loadSave();
-    const cx = this.scale.width / 2;
-    this.backdrop = new LiveCyberBackdrop(this, false);
-
-    this.add.text(cx, 38, 'PLAYER ACCOUNT', { fontFamily: 'monospace', fontSize: '22px', fontStyle: 'bold', color: '#00f0f0' }).setOrigin(0.5);
-
-    const modeStr = save.profile.isGuest
-      ? `CURRENTLY GUEST: ${save.profile.username}`
-      : `SIGNED IN: ${save.profile.email}`;
-    this.add.text(cx, 72, modeStr, { fontFamily: 'monospace', fontSize: '12px', color: '#22c55e' }).setOrigin(0.5);
-
-    this.statusTxt = this.add.text(cx, 114, 'Link an email to save MMR & Skins to the cloud', {
-      fontFamily: 'monospace', fontSize: '11px', color: '#94a3b8', align: 'center', wordWrap: { width: 310 }
-    }).setOrigin(0.5);
-
-    makeButton(this, cx, 178, 270, 48, 'SIGN UP (NEW ACCOUNT)', 0x7c3aed, '#ffffff', async () => {
-      const email = window.prompt('Enter your Email for Sign Up:');
-      if (!email) return;
-      const password = window.prompt('Create a Password (min 6 characters):');
-      if (!password || password.length < 6) {
-        this.statusTxt.setText('Password must be at least 6 characters.').setColor('#f43f5e');
-        return;
-      }
-      const handle = window.prompt('Choose your Arena Display Name:', save.profile.username) || save.profile.username;
-      this.statusTxt.setText('Creating cloud account...').setColor('#facc15');
-
-      if (sbClient) {
-        const { data, error } = await sbClient.auth.signUp({ email, password });
-        if (error) {
-          this.statusTxt.setText(`Sign Up Notice: ${error.message}`).setColor('#f43f5e');
-          return;
-        }
-        save.profile.id = data?.user?.id || save.profile.id;
-      }
-      save.profile.email = email;
-      save.profile.username = handle.toUpperCase().substring(0, 14);
-      save.profile.isGuest = false;
-      writeSave(save);
-      this.statusTxt.setText(`Account Created! Welcome ${save.profile.username}`).setColor('#22c55e');
-      this.time.delayedCall(900, () => this.scene.restart());
-    });
-
-    makeButton(this, cx, 244, 270, 48, 'SIGN IN (EXISTING EMAIL)', 0x2563eb, '#ffffff', async () => {
-      const email = window.prompt('Enter your registered Email:');
-      if (!email) return;
-      const password = window.prompt('Enter your Password:');
-      if (!password) return;
-      this.statusTxt.setText('Signing in...').setColor('#facc15');
-
-      if (sbClient) {
-        const { data, error } = await sbClient.auth.signInWithPassword({ email, password });
-        if (error) {
-          this.statusTxt.setText(`Sign In Error: ${error.message}`).setColor('#f43f5e');
-          return;
-        }
-        if (data?.user?.id) {
-          save.profile.id = data.user.id;
-          const { data: prof } = await sbClient.from('profiles').select('*').eq('id', data.user.id).single();
-          if (prof) {
-            save.profile.username = prof.username;
-            save.profile.mmr = prof.mmr;
-            save.profile.wins = prof.wins;
-            save.profile.losses = prof.losses;
-          }
-        }
-      }
-      save.profile.email = email;
-      save.profile.isGuest = false;
-      writeSave(save);
-      this.statusTxt.setText(`Signed In as ${save.profile.username}!`).setColor('#22c55e');
-      this.time.delayedCall(900, () => this.scene.restart());
-    });
-
-    makeButton(this, cx, 310, 270, 44, 'EDIT ARENA DISPLAY NAME', 0x059669, '#ffffff', () => {
-      const nextName = window.prompt('Enter new Display Name (max 14 chars):', save.profile.username);
-      if (nextName && nextName.trim().length > 0) {
-        save.profile.username = nextName.trim().toUpperCase().substring(0, 14);
-        writeSave(save);
-        this.scene.restart();
-      }
-    }, '13px');
-
-    if (!save.profile.isGuest) {
-      makeButton(this, cx, 372, 270, 40, 'SIGN OUT TO GUEST', 0x991b1b, '#fecaca', async () => {
-        if (sbClient) await sbClient.auth.signOut();
-        save.profile.isGuest = true;
-        save.profile.email = undefined;
-        writeSave(save);
-        this.scene.restart();
-      }, '12px');
-    }
-
-    makeButton(this, cx, 560, 180, 44, '< BACK TO MENU', 0x334155, '#ffffff', () => {
-      this.scene.start('MenuScene');
-    });
-  }
-
-  update(_: number, delta: number) {
-    this.backdrop.update(delta, this.scale.width, this.scale.height);
-  }
-}
-
-// ==========================================
 // 6. PROFILE STATS, CUSTOMIZATION & FRIENDS LIST SCENE
 // ==========================================
 class ProfileScene extends Phaser.Scene {
@@ -1056,22 +1181,33 @@ class ProfileScene extends Phaser.Scene {
     this.add.text(cx, 28, 'PLAYER PROFILE & FRIENDS', { fontFamily: 'monospace', fontSize: '19px', fontStyle: 'bold', color: '#00f0f0' }).setOrigin(0.5);
 
     const card = this.add.graphics();
-    card.fillStyle(0x0f172a, 0.94).fillRoundedRect(16, 48, this.scale.width - 32, 195, 12);
-    card.lineStyle(2, Phaser.Display.Color.HexStringToColor(p.avatarColor).color, 1).strokeRoundedRect(16, 48, this.scale.width - 32, 195, 12);
+    card.fillStyle(0x0f172a, 0.94).fillRoundedRect(16, 48, this.scale.width - 32, 222, 12);
+    card.lineStyle(2, Phaser.Display.Color.HexStringToColor(p.avatarColor).color, 1).strokeRoundedRect(16, 48, this.scale.width - 32, 222, 12);
 
     draw3DCell(card, 32, 66, 44, Phaser.Display.Color.HexStringToColor(p.avatarColor).color, 1);
 
     const rank = getRankBadge(p.mmr);
     const wr = getWinRate(p.wins, p.losses);
-    this.add.text(90, 66, p.username, { fontFamily: 'monospace', fontSize: '17px', fontStyle: 'bold', color: '#ffffff' });
-    this.add.text(90, 88, `${rank.title} TIER  •  ${p.mmr} MMR`, { fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: rank.color });
-    this.add.text(90, 106, `"${p.bio}"`, { fontFamily: 'monospace', fontSize: '10px', color: '#94a3b8' });
+    const subAcct = p.authMode === 'guest' ? '[GUEST ACCOUNT]' : `[${p.authMode.toUpperCase()}] ${p.email}`;
+    this.add.text(90, 62, p.username, { fontFamily: 'monospace', fontSize: '17px', fontStyle: 'bold', color: '#ffffff' });
+    this.add.text(90, 84, `${rank.title} TIER  •  ${p.mmr} MMR`, { fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: rank.color });
+    this.add.text(90, 102, subAcct, { fontFamily: 'monospace', fontSize: '9px', color: '#38bdf8' });
+    this.add.text(90, 116, `"${p.bio}"`, { fontFamily: 'monospace', fontSize: '10px', color: '#94a3b8' });
 
-    this.add.text(32, 134, `RECORD: ${p.wins}W - ${p.losses}L (${wr} WINRATE)\nPEAK MMR: ${p.peakMmr}   |   LINES: ${p.totalLines}`, {
+    this.add.text(32, 142, `RECORD: ${p.wins}W - ${p.losses}L (${wr} WINRATE)\nPEAK MMR: ${p.peakMmr}   |   LINES: ${p.totalLines}`, {
       fontFamily: 'monospace', fontSize: '11px', color: '#e2e8f0', lineSpacing: 5
     });
 
-    makeButton(this, cx - 76, 212, 144, 34, 'CYCLE AVATAR COLOR', 0x1e293b, '#38bdf8', () => {
+    makeButton(this, cx - 76, 198, 144, 30, 'EDIT DISPLAY NAME', 0x2563eb, '#ffffff', () => {
+      const nextName = window.prompt('Enter new Display Name (max 14 chars):', p.username);
+      if (nextName && nextName.trim().length > 0) {
+        save.profile.username = nextName.trim().toUpperCase().substring(0, 14);
+        writeSave(save);
+        this.scene.restart();
+      }
+    }, '10px');
+
+    makeButton(this, cx + 76, 198, 144, 30, 'CYCLE AVATAR COLOR', 0x1e293b, '#38bdf8', () => {
       const colors = ['#00f0f0', '#facc15', '#f43f5e', '#a855f7', '#22c55e', '#f97316'];
       const next = colors[(colors.indexOf(p.avatarColor) + 1) % colors.length];
       save.profile.avatarColor = next;
@@ -1079,7 +1215,7 @@ class ProfileScene extends Phaser.Scene {
       this.scene.restart();
     }, '10px');
 
-    makeButton(this, cx + 76, 212, 144, 34, 'EDIT BIO TAGLINE', 0x1e293b, '#e2e8f0', () => {
+    makeButton(this, cx, 238, 296, 30, 'EDIT PROFILE BIO TAGLINE', 0x1e293b, '#e2e8f0', () => {
       const bio = window.prompt('Enter your profile tagline (max 32 chars):', p.bio);
       if (bio && bio.trim()) {
         save.profile.bio = bio.trim().substring(0, 32);
@@ -1088,8 +1224,8 @@ class ProfileScene extends Phaser.Scene {
       }
     }, '10px');
 
-    this.add.text(22, 266, `FRIENDS LIST (${save.friends.length})`, { fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#facc15' });
-    makeButton(this, this.scale.width - 78, 274, 124, 30, '+ ADD BY NAME', 0x059669, '#ffffff', () => {
+    this.add.text(22, 290, `FRIENDS LIST (${save.friends.length})`, { fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#facc15' });
+    makeButton(this, this.scale.width - 78, 298, 124, 30, '+ ADD BY NAME', 0x059669, '#ffffff', () => {
       const fname = window.prompt('Enter friend Arena Username:');
       if (fname && fname.trim()) {
         const clean = fname.trim().toUpperCase().substring(0, 14);
@@ -1102,12 +1238,12 @@ class ProfileScene extends Phaser.Scene {
     }, '10px');
 
     if (save.friends.length === 0) {
-      this.add.text(cx, 365, 'No friends added yet.\nAdd rivals after 1v1 duels or tap + ADD BY NAME!', {
+      this.add.text(cx, 385, 'No friends added yet.\nAdd rivals after 1v1 duels or tap + ADD BY NAME!', {
         fontFamily: 'monospace', fontSize: '11px', color: '#64748b', align: 'center', lineSpacing: 5
       }).setOrigin(0.5);
     } else {
       save.friends.slice(0, 5).forEach((fr, idx) => {
-        const fy = 318 + idx * 46;
+        const fy = 342 + idx * 46;
         const fCard = this.add.graphics();
         fCard.fillStyle(0x1e293b, 0.85).fillRoundedRect(18, fy - 16, this.scale.width - 36, 36, 8);
         this.add.text(30, fy, `${fr.name}  •  ${getRankBadge(fr.mmr).title}`, {
@@ -2298,11 +2434,11 @@ new Phaser.Game({
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   fps: { target: 90, forceSetTimeOut: false },
   scene: [
+    LoginScene,
     MenuScene,
     LobbyScene,
     LeaderboardScene,
     GlobalChatScene,
-    AccountScene,
     ProfileScene,
     CampaignScene,
     ShopScene,
