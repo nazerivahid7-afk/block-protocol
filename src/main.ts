@@ -13,7 +13,7 @@ declare const Phaser: any;
 declare const supabase: any;
 
 const SUPABASE_URL = 'https://pcremuzjtfaaehurznug.supabase.co';
-const SUPABASE_ANON_KEY = 'PASTE_YOUR_REAL_EYJ_ANON_KEY_HERE';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBjcmVtdXpqdGZhYWVodXJ6bnVnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NTIzMTgsImV4cCI6MjExMTQyODMxOH0.u3sVEnVwiEeVT29B_4LFHdNJ4ACrIl-c1hYvMVgxKbw';
 const REDIRECT_URL = 'https://nazerivahid7-afk.github.io/block-protocol/';
 
 const sbClient = (SUPABASE_URL.startsWith('http') && typeof supabase !== 'undefined')
