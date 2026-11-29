@@ -41,33 +41,34 @@ interface PlayerProfile {
   avatarFrame: string;
   windowFrame: string;
   gender: 'male' | 'female';
+  lastNameChangeAt: number;
   bio: string;
 }
 
 interface SaveData {
   gold: number;
   diamonds: number;
-  stars: Record<number, number>;
-  unlocked: string[];
-  equipped: { block: string; frame: string; trail: string };
-  prefs: { ghost: boolean; grid: boolean; sensitivity: number };
+  equippedBlock: string;
+  equippedFrame: string;
+  ownedSkins: string[];
+  clearedStages: Record<number, number>;
+  prefs: Prefs;
+  profile: PlayerProfile;
   friends: FriendEntry[];
   friendRequests: FriendRequest[];
-  profile: PlayerProfile;
 }
 
 const DEFAULT_SAVE: SaveData = {
-  gold: 100,
+  gold: 250,
   diamonds: 10,
-  stars: {},
-  unlocked: ['block_neon', 'frame_slate', 'trail_std'],
-  equipped: { block: 'block_neon', frame: 'frame_slate', trail: 'trail_std' },
-  prefs: { ghost: true, grid: true, sensitivity: 0.9 },
-  friends: [],
-  friendRequests: [],
+  equippedBlock: 'classic',
+  equippedFrame: 'default',
+  ownedSkins: ['classic', 'default'],
+  clearedStages: {},
+  prefs: { dasMs: 145, arrMs: 32, softDropMs: 38, ghost: true, grid: true, audio: true },
   profile: {
     id: '',
-    username: '',
+    username: 'PLAYER_ONE',
     email: '',
     authMode: 'none',
     mmr: 1000,
@@ -81,8 +82,11 @@ const DEFAULT_SAVE: SaveData = {
     avatarFrame: 'crest_gold',
     windowFrame: 'amber',
     gender: 'male',
+    lastNameChangeAt: 0,
     bio: 'Ready for Ranked 1v1!'
-  }
+  },
+  friends: [],
+  friendRequests: []
 };
 
 function loadSave(): SaveData {
@@ -104,13 +108,16 @@ function loadSave(): SaveData {
   return JSON.parse(JSON.stringify(DEFAULT_SAVE));
 }
 
-function writeSave(data: SaveData) {
+function writeSave(data: SaveData): boolean {
   try {
     localStorage.setItem('block_protocol_save_v4', JSON.stringify(data));
-  } catch {}
+  } catch {
+    return false;
+  }
   if (data.profile.authMode !== 'none' && data.profile.id) {
     syncProfileToCloud(data.profile);
   }
+  return true;
 }
 
 async function syncProfileToCloud(p: PlayerProfile) {
@@ -986,112 +993,98 @@ class EmailLoginScene extends Phaser.Scene {
 // ==========================================
 class RegisterScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
-  form!: ScreenFormOverlay;
-  statusTxt!: any;
+  userDom!: HtmlInputBox;
+  emailDom!: HtmlInputBox;
+  passDom!: HtmlInputBox;
 
   constructor() { super('RegisterScene'); }
 
   create() {
     const cx = this.scale.width / 2;
-    this.backdrop = new LiveCyberBackdrop(this, true);
-
-    this.add.text(cx, 56, 'CREATE ACCOUNT', {
-      fontFamily: 'monospace', fontSize: '26px', fontStyle: 'bold', color: '#84cc16',
-      stroke: '#ffffff', strokeThickness: 2
-    }).setOrigin(0.5);
+    this.backdrop = new LiveCyberBackdrop(this, false);
 
     const card = this.add.graphics();
-    drawConsoleFrame(card, 18, 102, this.scale.width - 36, 468, 0x84cc16, 30, 14);
+    drawConsoleFrame(card, 22, 74, this.scale.width - 44, 480, 0x84cc16, 30, 14);
 
-    this.add.text(cx, 117, 'REGISTER YOUR COMPETITIVE PROFILE', {
-      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#ffffff', stroke: '#365314', strokeThickness: 2
+    this.add.text(cx, 89, 'CREATE ACCOUNT', {
+      fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#ffffff', stroke: '#090d16', strokeThickness: 3
     }).setOrigin(0.5);
 
-    this.add.text(42, 140, 'ARENA DISPLAY NAME', {
-      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#fef08a'
-    });
-    this.add.text(42, 214, 'EMAIL ADDRESS', {
-      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#fef08a'
-    });
-    this.add.text(42, 288, 'PASSWORD (MIN 6 CHARS)', {
-      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#fef08a'
+    this.add.text(42, 122, 'IN-GAME USERNAME', { fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#fef08a' });
+    this.userDom = new HtmlInputBox(this, 42, 140, this.scale.width - 84, 38, 'TETRA_KING', 'text');
+
+    this.add.text(42, 192, 'EMAIL ADDRESS', { fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#fef08a' });
+    this.emailDom = new HtmlInputBox(this, 42, 210, this.scale.width - 84, 38, 'player@email.com', 'email');
+
+    this.add.text(42, 262, 'PASSWORD (MIN 6 CHARS)', { fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#fef08a' });
+    this.passDom = new HtmlInputBox(this, 42, 280, this.scale.width - 84, 38, '••••••••', 'password');
+
+    let selectedGender: 'male' | 'female' = 'male';
+    this.add.text(42, 344, 'GENDER (LOCKED AFTER SIGNUP)', {
+      fontFamily: 'monospace', fontSize: '10px', fontStyle: 'bold', color: '#fef08a'
     });
 
-    this.form = new ScreenFormOverlay(this);
-    this.form.addField('username', cx, 176, 276, 40, 'E.G. LOWKIN', 'text', 14);
-    this.form.addField('email', cx, 250, 276, 40, 'player@email.com', 'email', 64);
-    this.form.addField('password', cx, 324, 276, 40, '••••••••', 'password', 64);
+    const maleBtn = makeButton(this, 96, 376, 96, 30, '♂ MALE', 0x2563eb, '#ffffff', () => {
+      selectedGender = 'male';
+      maleBtn.g.setAlpha(1);
+      femaleBtn.g.setAlpha(0.45);
+    }, '11px');
 
-    this.statusTxt = this.add.text(cx, 376, 'Fill all fields to create your cloud profile', {
-      fontFamily: 'monospace', fontSize: '11px', color: '#cbd5e1', align: 'center', wordWrap: { width: 280 }
+    const femaleBtn = makeButton(this, 210, 376, 96, 30, '♀ FEMALE', 0xdb2777, '#ffffff', () => {
+      selectedGender = 'female';
+      femaleBtn.g.setAlpha(1);
+      maleBtn.g.setAlpha(0.45);
+    }, '11px');
+    femaleBtn.g.setAlpha(0.45);
+
+    const statusTxt = this.add.text(cx, 412, '', {
+      fontFamily: 'monospace', fontSize: '10px', color: '#f87171', align: 'center', wordWrap: { width: 270 }
     }).setOrigin(0.5);
 
     const submitRegister = async () => {
-      if (!sbClient) {
-        this.statusTxt.setText('Supabase client missing in index.html').setColor('#f43f5e');
-        return;
-      }
-      const rawName = this.form.getValue('username');
-      const email = this.form.getValue('email');
-      const password = this.form.getValue('password');
+      const rawName = this.userDom.getValue();
+      const username = rawName.replace(/[^a-zA-Z0-9_]/g, '').toUpperCase().substring(0, 14);
+      const email = this.emailDom.getValue();
+      const pass = this.passDom.getValue();
 
-      if (!rawName || rawName.length < 2) {
-        this.statusTxt.setText('Display Name must be at least 2 characters.').setColor('#f43f5e');
-        return;
-      }
-      if (!email || !email.includes('@')) {
-        this.statusTxt.setText('Please enter a valid email address.').setColor('#f43f5e');
-        return;
-      }
-      if (!password || password.length < 6) {
-        this.statusTxt.setText('Password must be at least 6 characters.').setColor('#f43f5e');
-        return;
+      if (username.length < 3) { statusTxt.setText('Username must be at least 3 characters.'); return; }
+      if (!email.includes('@')) { statusTxt.setText('Enter a valid email address.'); return; }
+      if (pass.length < 6) { statusTxt.setText('Password must be at least 6 characters.'); return; }
+
+      statusTxt.setColor('#fef08a').setText('Creating account & syncing cloud profile...');
+
+      let userId = 'acct_' + Math.random().toString(36).substring(2, 10);
+      if (sbClient) {
+        const { data, error } = await sbClient.auth.signUp({ email, password: pass });
+        if (error) { statusTxt.setColor('#f87171').setText(error.message); return; }
+        if (data?.user?.id) userId = data.user.id;
       }
 
-      const cleanHandle = rawName.replace(/[^a-zA-Z0-9_]/g, '').toUpperCase().substring(0, 14) || 'PLAYER';
-      this.statusTxt.setText('Creating your account...').setColor('#facc15');
-
-      const { data, error } = await sbClient.auth.signUp({
-        email,
-        password,
-        options: { emailRedirectTo: REDIRECT_URL }
-      });
-
-      if (error) {
-        this.statusTxt.setText(`Register Error: ${error.message}`).setColor('#f43f5e');
-        return;
-      }
-
-      if (data?.user) {
-        const s = loadSave();
-        s.profile.id = data.user.id;
-        s.profile.email = data.user.email || email;
-        s.profile.username = cleanHandle;
-        s.profile.authMode = 'email';
-        writeSave(s);
-
-        if (data.session) {
-          this.form.destroy();
-          this.statusTxt.setText(`Registered! Welcome ${cleanHandle}`).setColor('#84cc16');
-          this.time.delayedCall(650, () => this.scene.start('MenuScene'));
-        } else {
-          this.statusTxt.setText('Check your email inbox to confirm, then tap Sign In!').setColor('#facc15');
-        }
-      }
+      const s = loadSave();
+      s.profile.id = userId;
+      s.profile.username = username;
+      s.profile.email = email;
+      s.profile.authMode = 'email';
+      s.profile.gender = selectedGender;
+      writeSave(s);
+      this.cleanupInputs();
+      this.scene.start('MenuScene');
     };
 
-    this.form.onEnter('password', submitRegister);
-    makeButton(this, cx, 430, 276, 50, 'REGISTER ACCOUNT', 0x7c3aed, '#ffffff', submitRegister, '14px');
+    this.passDom.onEnter(submitRegister);
 
-    makeButton(this, cx, 498, 276, 40, 'ALREADY REGISTERED? SIGN IN >', 0xd97706, '#ffffff', () => {
-      this.form.destroy();
-      this.scene.start('EmailLoginScene');
+    makeButton(this, cx, 456, this.scale.width - 84, 46, 'REGISTER & ENTER GAME', 0x65a30d, '#ffffff', submitRegister, '12px');
+
+    makeButton(this, cx, 514, 160, 34, '< BACK', 0x334155, '#ffffff', () => {
+      this.cleanupInputs();
+      this.scene.start('LoginScene');
     }, '11px');
+  }
 
-    makeButton(this, cx, 610, 200, 44, '< BACK TO LOGIN', 0x991b1b, '#ffffff', () => {
-      this.form.destroy();
-      this.scene.start('LoginScene', { forceStay: true });
-    }, '13px');
+  cleanupInputs() {
+    this.userDom?.destroy();
+    this.emailDom?.destroy();
+    this.passDom?.destroy();
   }
 
   update(_: number, delta: number) {
@@ -1854,7 +1847,7 @@ class ProfileScene extends Phaser.Scene {
         onConfirm: (targetName) => {
           const clean = targetName.replace(/[^a-zA-Z0-9_]/g, '').toUpperCase().substring(0, 14);
           if (clean && clean !== p.username) {
-            SocialRealtimeHub.sendFriendRequest(p.id, p.username, p.mmr, clean);
+            SocialRealtimeHub.sendFriendRequest(sbClient, p.id, p.username, p.mmr, clean);
             this.showLiveToast(`FRIEND REQUEST SENT TO ${clean}!`);
           }
         }
@@ -2675,7 +2668,7 @@ class GameScene extends Phaser.Scene {
       '#ffffff',
       () => {
         if (!this.save.friends.some(f => f.name === this.opponentId)) {
-          SocialRealtimeHub.sendFriendRequest(this.save.profile.id, this.playerId, this.save.profile.mmr, this.opponentId);
+          SocialRealtimeHub.sendFriendRequest(sbClient, p.id, p.username, p.mmr, clean);
           friendBtn.txt.setText(`REQUEST SENT (${this.opponentId}) ✓`);
           this.showFloatingEmote(`REQUEST SENT TO ${this.opponentId}!`, '#84cc16');
           if (this.channel && !this.isBot) {
