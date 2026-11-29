@@ -148,6 +148,102 @@ function getWinRate(wins: number, losses: number): string {
   return `${Math.round((wins / total) * 100)}%`;
 }
 
+// --- NATIVE HTML INPUT OVERLAY MANAGER (ZERO BROWSER ALERTS) ---
+class ScreenFormOverlay {
+  private container: HTMLDivElement | null = null;
+  private inputs: Record<string, HTMLInputElement> = {};
+  private scene: any;
+
+  constructor(scene: any) {
+    this.scene = scene;
+    this.destroy();
+    this.container = document.createElement('div');
+    this.container.style.position = 'fixed';
+    this.container.style.left = '0';
+    this.container.style.top = '0';
+    this.container.style.width = '100%';
+    this.container.style.height = '100%';
+    this.container.style.pointerEvents = 'none';
+    this.container.style.zIndex = '1000';
+    document.body.appendChild(this.container);
+
+    this.scene.events.once('shutdown', () => this.destroy());
+    this.scene.events.once('destroy', () => this.destroy());
+  }
+
+  addField(
+    key: string,
+    gameX: number,
+    gameY: number,
+    gameW: number,
+    gameH: number,
+    placeholder: string,
+    type: 'text' | 'email' | 'password' = 'text',
+    maxLength = 64
+  ) {
+    if (!this.container) return;
+    const input = document.createElement('input');
+    input.type = type;
+    input.placeholder = placeholder;
+    input.maxLength = maxLength;
+    input.autocomplete = type === 'password' ? 'current-password' : type === 'email' ? 'email' : 'off';
+    input.style.position = 'fixed';
+    input.style.pointerEvents = 'auto';
+    input.style.boxSizing = 'border-box';
+    input.style.background = '#090d16';
+    input.style.color = '#f8fafc';
+    input.style.border = '1.5px solid #38bdf8';
+    input.style.borderRadius = '8px';
+    input.style.fontFamily = 'monospace';
+    input.style.fontWeight = 'bold';
+    input.style.outline = 'none';
+    input.style.boxShadow = 'inset 0 2px 6px rgba(0,0,0,0.6)';
+
+    input.addEventListener('focus', () => {
+      input.style.borderColor = '#00f0f0';
+      input.style.boxShadow = '0 0 10px rgba(0, 240, 240, 0.35)';
+    });
+    input.addEventListener('blur', () => {
+      input.style.borderColor = '#38bdf8';
+      input.style.boxShadow = 'inset 0 2px 6px rgba(0,0,0,0.6)';
+    });
+
+    this.container.appendChild(input);
+    this.inputs[key] = input;
+
+    const reposition = () => {
+      const canvas = this.scene.game?.canvas;
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = rect.width / this.scene.scale.width;
+      const scaleY = rect.height / this.scene.scale.height;
+
+      input.style.left = `${rect.left + (gameX - gameW / 2) * scaleX}px`;
+      input.style.top = `${rect.top + (gameY - gameH / 2) * scaleY}px`;
+      input.style.width = `${gameW * scaleX}px`;
+      input.style.height = `${gameH * scaleY}px`;
+      input.style.fontSize = `${Math.max(12, Math.round(13 * scaleY))}px`;
+      input.style.padding = `0 ${Math.max(8, Math.round(12 * scaleX))}px`;
+    };
+
+    reposition();
+    window.addEventListener('resize', reposition);
+    this.scene.events.once('shutdown', () => window.removeEventListener('resize', reposition));
+  }
+
+  getValue(key: string): string {
+    return (this.inputs[key]?.value || '').trim();
+  }
+
+  destroy() {
+    if (this.container && this.container.parentNode) {
+      this.container.parentNode.removeChild(this.container);
+    }
+    this.container = null;
+    this.inputs = {};
+  }
+}
+
 // --- COLOR SHADING HELPER FOR 3D BEVELS ---
 function shadeColor(color: number, percent: number): number {
   const r = Math.min(255, Math.max(0, ((color >> 16) & 0xff) + Math.round(255 * (percent / 100))));
@@ -448,7 +544,7 @@ function makeButton(
 }
 
 // ==========================================
-// 1. FIRST-RUN LOGIN GATE SCENE (OPENS FIRST!)
+// 1A. MAIN AUTHENTICATION GATE SCREEN
 // ==========================================
 class LoginScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
@@ -490,7 +586,6 @@ class LoginScene extends Phaser.Scene {
       fontFamily: 'monospace', fontSize: '11px', color: '#38bdf8', align: 'center', wordWrap: { width: 290 }
     }).setOrigin(0.5);
 
-    // Check if returning from Google OAuth or already logged in
     const save = await checkActiveSession();
     if (!this.forceStay && save.profile.authMode !== 'none' && save.profile.username) {
       this.statusTxt.setText(`Signed in as ${save.profile.username} — Entering Arena...`).setColor('#22c55e');
@@ -498,120 +593,28 @@ class LoginScene extends Phaser.Scene {
       return;
     }
 
-    this.statusTxt.setText('Sign in or register to sync MMR, Ranks & Friends').setColor('#94a3b8');
+    this.statusTxt.setText('Choose a sign-in method to enter the Arena').setColor('#94a3b8');
 
-    // 1. GOOGLE LOGIN
-    makeButton(this, cx, 304, 276, 50, 'G  CONTINUE WITH GOOGLE', 0xffffff, '#0f172a', async () => {
-      if (!sbClient) {
-        this.statusTxt.setText('Supabase client missing in index.html').setColor('#f43f5e');
-        return;
-      }
-      this.statusTxt.setText('Connecting to Google...').setColor('#38bdf8');
-      const { error } = await sbClient.auth.signInWithOAuth({
-        provider: 'google',
-        options: { redirectTo: REDIRECT_URL }
-      });
-      if (error) {
-        this.statusTxt.setText(`Google Login Error: ${error.message}`).setColor('#f43f5e');
-      }
+    // 1. GOOGLE LOGIN -> OPENS DEDICATED GOOGLE SCREEN
+    makeButton(this, cx, 304, 276, 50, 'G  CONTINUE WITH GOOGLE', 0x1d4ed8, '#ffffff', () => {
+      this.scene.start('GoogleLoginScene');
     }, '14px');
 
-    // 2. EMAIL LOGIN
-    makeButton(this, cx, 368, 276, 46, 'LOGIN WITH EMAIL', 0x2563eb, '#ffffff', async () => {
-      if (!sbClient) {
-        this.statusTxt.setText('Supabase client missing in index.html').setColor('#f43f5e');
-        return;
-      }
-      const email = window.prompt('Enter your Email:');
-      if (!email || !email.trim()) return;
-      const password = window.prompt('Enter your Password:');
-      if (!password) return;
-
-      this.statusTxt.setText('Logging in...').setColor('#facc15');
-      const { data, error } = await sbClient.auth.signInWithPassword({
-        email: email.trim(),
-        password
-      });
-
-      if (error) {
-        this.statusTxt.setText(`Login Failed: ${error.message}`).setColor('#f43f5e');
-        return;
-      }
-
-      if (data?.user) {
-        const s = loadSave();
-        s.profile.id = data.user.id;
-        s.profile.email = data.user.email || email.trim();
-        s.profile.authMode = 'email';
-
-        const { data: prof } = await sbClient.from('profiles').select('*').eq('id', data.user.id).single();
-        if (prof) {
-          s.profile.username = prof.username;
-          s.profile.mmr = prof.mmr ?? 1000;
-          s.profile.peakMmr = Math.max(s.profile.peakMmr, s.profile.mmr);
-          s.profile.wins = prof.wins ?? 0;
-          s.profile.losses = prof.losses ?? 0;
-          if (prof.avatar_color) s.profile.avatarColor = prof.avatar_color;
-          if (prof.bio) s.profile.bio = prof.bio;
-        } else {
-          s.profile.username = email.trim().split('@')[0].toUpperCase().substring(0, 14);
-        }
-        writeSave(s);
-        this.statusTxt.setText(`Welcome, ${s.profile.username}!`).setColor('#22c55e');
-        this.time.delayedCall(600, () => this.scene.start('MenuScene'));
-      }
+    // 2. EMAIL LOGIN -> OPENS DEDICATED EMAIL LOGIN SCREEN
+    makeButton(this, cx, 368, 276, 46, 'LOGIN WITH EMAIL', 0x0284c7, '#ffffff', () => {
+      this.scene.start('EmailLoginScene');
     }, '14px');
 
-    // 3. REGISTER NEW EMAIL ACCOUNT
-    makeButton(this, cx, 428, 276, 46, 'REGISTER NEW ACCOUNT', 0x7c3aed, '#ffffff', async () => {
-      if (!sbClient) {
-        this.statusTxt.setText('Supabase client missing in index.html').setColor('#f43f5e');
-        return;
-      }
-      const email = window.prompt('Enter Email for Registration:');
-      if (!email || !email.trim()) return;
-      const password = window.prompt('Create Password (min 6 characters):');
-      if (!password || password.length < 6) {
-        this.statusTxt.setText('Password must be at least 6 characters.').setColor('#f43f5e');
-        return;
-      }
-      const defaultName = email.trim().split('@')[0].toUpperCase().substring(0, 14);
-      const handle = window.prompt('Choose your Arena Display Name:', defaultName) || defaultName;
-
-      this.statusTxt.setText('Registering account...').setColor('#facc15');
-      const { data, error } = await sbClient.auth.signUp({
-        email: email.trim(),
-        password,
-        options: { emailRedirectTo: REDIRECT_URL }
-      });
-
-      if (error) {
-        this.statusTxt.setText(`Register Error: ${error.message}`).setColor('#f43f5e');
-        return;
-      }
-
-      if (data?.user) {
-        const s = loadSave();
-        s.profile.id = data.user.id;
-        s.profile.email = data.user.email || email.trim();
-        s.profile.username = handle.trim().toUpperCase().substring(0, 14) || defaultName;
-        s.profile.authMode = 'email';
-        writeSave(s);
-
-        if (data.session) {
-          this.statusTxt.setText(`Registered! Welcome ${s.profile.username}`).setColor('#22c55e');
-          this.time.delayedCall(700, () => this.scene.start('MenuScene'));
-        } else {
-          this.statusTxt.setText('Check your Email to confirm, then tap LOGIN WITH EMAIL!').setColor('#facc15');
-        }
-      }
+    // 3. REGISTER NEW ACCOUNT -> OPENS DEDICATED REGISTER SCREEN
+    makeButton(this, cx, 428, 276, 46, 'REGISTER NEW ACCOUNT', 0x7c3aed, '#ffffff', () => {
+      this.scene.start('RegisterScene');
     }, '14px');
 
     this.add.text(cx, 474, '────────────  OR  ────────────', {
       fontFamily: 'monospace', fontSize: '11px', color: '#475569'
     }).setOrigin(0.5);
 
-    // 4. ENTER AS GUEST
+    // 4. ENTER AS GUEST -> DIRECT ENTRY TO HOME SCREEN
     makeButton(this, cx, 520, 276, 44, 'ENTER AS GUEST', 0x1e293b, '#cbd5e1', () => {
       const s = loadSave();
       const guestTag = 'GUEST_' + Math.random().toString(36).substring(2, 6).toUpperCase();
@@ -634,6 +637,298 @@ class LoginScene extends Phaser.Scene {
 }
 
 // ==========================================
+// 1B. DEDICATED GOOGLE SIGN-IN SCREEN
+// ==========================================
+class GoogleLoginScene extends Phaser.Scene {
+  backdrop!: LiveCyberBackdrop;
+  statusTxt!: any;
+
+  constructor() { super('GoogleLoginScene'); }
+
+  create() {
+    const cx = this.scale.width / 2;
+    this.backdrop = new LiveCyberBackdrop(this, true);
+
+    this.add.text(cx, 72, 'GOOGLE ACCOUNT\nSIGN IN', {
+      fontFamily: 'monospace', fontSize: '26px', fontStyle: 'bold', color: '#38bdf8', align: 'center',
+      stroke: '#090d16', strokeThickness: 4
+    }).setOrigin(0.5);
+
+    const card = this.add.graphics();
+    card.fillStyle(0x0f172a, 0.94).fillRoundedRect(20, 145, this.scale.width - 40, 360, 16);
+    card.lineStyle(1.5, 0x2563eb, 0.75).strokeRoundedRect(20, 145, this.scale.width - 40, 360, 16);
+
+    // Google Emblem Badge
+    const badge = this.add.graphics();
+    badge.fillStyle(0x1d4ed8, 1).fillCircle(cx, 206, 30);
+    badge.lineStyle(2, 0x60a5fa, 1).strokeCircle(cx, 206, 30);
+    this.add.text(cx, 206, 'G', {
+      fontFamily: 'monospace', fontSize: '30px', fontStyle: 'bold', color: '#ffffff'
+    }).setOrigin(0.5);
+
+    this.add.text(cx, 260, 'CLOUD PROFILE & RANK SYNC', {
+      fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#facc15'
+    }).setOrigin(0.5);
+
+    this.add.text(cx, 310, '• Syncs Ranked 1v1 MMR & Winrate\n• Preserves Gold, Diamonds & Skins\n• One-tap login across devices', {
+      fontFamily: 'monospace', fontSize: '11px', color: '#cbd5e1', lineSpacing: 7
+    }).setOrigin(0.5);
+
+    this.statusTxt = this.add.text(cx, 376, 'Ready to authenticate with Google', {
+      fontFamily: 'monospace', fontSize: '11px', color: '#94a3b8', align: 'center', wordWrap: { width: 280 }
+    }).setOrigin(0.5);
+
+    makeButton(this, cx, 434, 276, 52, 'G  PROCEED WITH GOOGLE', 0x1d4ed8, '#ffffff', async () => {
+      if (!sbClient) {
+        this.statusTxt.setText('Supabase client missing in index.html').setColor('#f43f5e');
+        return;
+      }
+      this.statusTxt.setText('Opening Google Sign-In...').setColor('#38bdf8');
+      const { error } = await sbClient.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: REDIRECT_URL }
+      });
+      if (error) {
+        this.statusTxt.setText(`Google Error: ${error.message}`).setColor('#f43f5e');
+      }
+    }, '14px');
+
+    makeButton(this, cx, 556, 200, 44, '< BACK TO LOGIN', 0x1e293b, '#ffffff', () => {
+      this.scene.start('LoginScene', { forceStay: true });
+    }, '13px');
+  }
+
+  update(_: number, delta: number) {
+    this.backdrop.update(delta, this.scale.width, this.scale.height);
+  }
+}
+
+// ==========================================
+// 1C. DEDICATED EMAIL LOGIN SCREEN (NATIVE INPUT FIELDS)
+// ==========================================
+class EmailLoginScene extends Phaser.Scene {
+  backdrop!: LiveCyberBackdrop;
+  form!: ScreenFormOverlay;
+  statusTxt!: any;
+
+  constructor() { super('EmailLoginScene'); }
+
+  create() {
+    const cx = this.scale.width / 2;
+    this.backdrop = new LiveCyberBackdrop(this, true);
+
+    this.add.text(cx, 68, 'EMAIL LOGIN', {
+      fontFamily: 'monospace', fontSize: '28px', fontStyle: 'bold', color: '#00f0f0',
+      stroke: '#090d16', strokeThickness: 4
+    }).setOrigin(0.5);
+
+    this.add.text(cx, 102, 'SIGN IN TO YOUR ARENA ACCOUNT', {
+      fontFamily: 'monospace', fontSize: '11px', color: '#94a3b8'
+    }).setOrigin(0.5);
+
+    const card = this.add.graphics();
+    card.fillStyle(0x0f172a, 0.94).fillRoundedRect(20, 128, this.scale.width - 40, 405, 16);
+    card.lineStyle(1.5, 0x0284c7, 0.7).strokeRoundedRect(20, 128, this.scale.width - 40, 405, 16);
+
+    this.add.text(42, 152, 'EMAIL ADDRESS', {
+      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#38bdf8'
+    });
+
+    this.add.text(42, 232, 'PASSWORD', {
+      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#38bdf8'
+    });
+
+    this.form = new ScreenFormOverlay(this);
+    this.form.addField('email', cx, 192, 276, 42, 'player@email.com', 'email', 64);
+    this.form.addField('password', cx, 272, 276, 42, '••••••••', 'password', 64);
+
+    this.statusTxt = this.add.text(cx, 326, 'Enter your registered email & password', {
+      fontFamily: 'monospace', fontSize: '11px', color: '#94a3b8', align: 'center', wordWrap: { width: 280 }
+    }).setOrigin(0.5);
+
+    makeButton(this, cx, 384, 276, 50, 'SIGN IN', 0x0284c7, '#ffffff', async () => {
+      if (!sbClient) {
+        this.statusTxt.setText('Supabase client missing in index.html').setColor('#f43f5e');
+        return;
+      }
+      const email = this.form.getValue('email');
+      const password = this.form.getValue('password');
+
+      if (!email || !email.includes('@')) {
+        this.statusTxt.setText('Please enter a valid email address.').setColor('#f43f5e');
+        return;
+      }
+      if (!password) {
+        this.statusTxt.setText('Please enter your password.').setColor('#f43f5e');
+        return;
+      }
+
+      this.statusTxt.setText('Authenticating...').setColor('#facc15');
+      const { data, error } = await sbClient.auth.signInWithPassword({ email, password });
+
+      if (error) {
+        this.statusTxt.setText(`Login Failed: ${error.message}`).setColor('#f43f5e');
+        return;
+      }
+
+      if (data?.user) {
+        const s = loadSave();
+        s.profile.id = data.user.id;
+        s.profile.email = data.user.email || email;
+        s.profile.authMode = 'email';
+
+        const { data: prof } = await sbClient.from('profiles').select('*').eq('id', data.user.id).single();
+        if (prof) {
+          s.profile.username = prof.username;
+          s.profile.mmr = prof.mmr ?? 1000;
+          s.profile.peakMmr = Math.max(s.profile.peakMmr, s.profile.mmr);
+          s.profile.wins = prof.wins ?? 0;
+          s.profile.losses = prof.losses ?? 0;
+          if (prof.avatar_color) s.profile.avatarColor = prof.avatar_color;
+          if (prof.bio) s.profile.bio = prof.bio;
+        } else {
+          s.profile.username = email.split('@')[0].toUpperCase().substring(0, 14);
+        }
+        writeSave(s);
+        this.form.destroy();
+        this.statusTxt.setText(`Welcome back, ${s.profile.username}!`).setColor('#22c55e');
+        this.time.delayedCall(550, () => this.scene.start('MenuScene'));
+      }
+    }, '15px');
+
+    makeButton(this, cx, 454, 276, 40, 'NEED AN ACCOUNT? REGISTER >', 0x1e293b, '#c084fc', () => {
+      this.form.destroy();
+      this.scene.start('RegisterScene');
+    }, '11px');
+
+    makeButton(this, cx, 576, 200, 44, '< BACK TO LOGIN', 0x1e293b, '#ffffff', () => {
+      this.form.destroy();
+      this.scene.start('LoginScene', { forceStay: true });
+    }, '13px');
+  }
+
+  update(_: number, delta: number) {
+    this.backdrop.update(delta, this.scale.width, this.scale.height);
+  }
+}
+
+// ==========================================
+// 1D. DEDICATED REGISTER ACCOUNT SCREEN (NATIVE INPUT FIELDS)
+// ==========================================
+class RegisterScene extends Phaser.Scene {
+  backdrop!: LiveCyberBackdrop;
+  form!: ScreenFormOverlay;
+  statusTxt!: any;
+
+  constructor() { super('RegisterScene'); }
+
+  create() {
+    const cx = this.scale.width / 2;
+    this.backdrop = new LiveCyberBackdrop(this, true);
+
+    this.add.text(cx, 56, 'CREATE ACCOUNT', {
+      fontFamily: 'monospace', fontSize: '26px', fontStyle: 'bold', color: '#c084fc',
+      stroke: '#090d16', strokeThickness: 4
+    }).setOrigin(0.5);
+
+    this.add.text(cx, 88, 'REGISTER YOUR COMPETITIVE PROFILE', {
+      fontFamily: 'monospace', fontSize: '11px', color: '#94a3b8'
+    }).setOrigin(0.5);
+
+    const card = this.add.graphics();
+    card.fillStyle(0x0f172a, 0.94).fillRoundedRect(20, 110, this.scale.width - 40, 460, 16);
+    card.lineStyle(1.5, 0x7c3aed, 0.75).strokeRoundedRect(20, 110, this.scale.width - 40, 460, 16);
+
+    this.add.text(42, 130, 'ARENA DISPLAY NAME', {
+      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#c084fc'
+    });
+    this.add.text(42, 206, 'EMAIL ADDRESS', {
+      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#38bdf8'
+    });
+    this.add.text(42, 282, 'PASSWORD (MIN 6 CHARS)', {
+      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#38bdf8'
+    });
+
+    this.form = new ScreenFormOverlay(this);
+    this.form.addField('username', cx, 168, 276, 40, 'E.G. LOWKIN', 'text', 14);
+    this.form.addField('email', cx, 244, 276, 40, 'player@email.com', 'email', 64);
+    this.form.addField('password', cx, 320, 276, 40, '••••••••', 'password', 64);
+
+    this.statusTxt = this.add.text(cx, 372, 'Fill all fields to create your cloud profile', {
+      fontFamily: 'monospace', fontSize: '11px', color: '#94a3b8', align: 'center', wordWrap: { width: 280 }
+    }).setOrigin(0.5);
+
+    makeButton(this, cx, 428, 276, 50, 'REGISTER ACCOUNT', 0x7c3aed, '#ffffff', async () => {
+      if (!sbClient) {
+        this.statusTxt.setText('Supabase client missing in index.html').setColor('#f43f5e');
+        return;
+      }
+      const rawName = this.form.getValue('username');
+      const email = this.form.getValue('email');
+      const password = this.form.getValue('password');
+
+      if (!rawName || rawName.length < 2) {
+        this.statusTxt.setText('Display Name must be at least 2 characters.').setColor('#f43f5e');
+        return;
+      }
+      if (!email || !email.includes('@')) {
+        this.statusTxt.setText('Please enter a valid email address.').setColor('#f43f5e');
+        return;
+      }
+      if (!password || password.length < 6) {
+        this.statusTxt.setText('Password must be at least 6 characters.').setColor('#f43f5e');
+        return;
+      }
+
+      const cleanHandle = rawName.replace(/[^a-zA-Z0-9_]/g, '').toUpperCase().substring(0, 14) || 'PLAYER';
+      this.statusTxt.setText('Creating your account...').setColor('#facc15');
+
+      const { data, error } = await sbClient.auth.signUp({
+        email,
+        password,
+        options: { emailRedirectTo: REDIRECT_URL }
+      });
+
+      if (error) {
+        this.statusTxt.setText(`Register Error: ${error.message}`).setColor('#f43f5e');
+        return;
+      }
+
+      if (data?.user) {
+        const s = loadSave();
+        s.profile.id = data.user.id;
+        s.profile.email = data.user.email || email;
+        s.profile.username = cleanHandle;
+        s.profile.authMode = 'email';
+        writeSave(s);
+
+        if (data.session) {
+          this.form.destroy();
+          this.statusTxt.setText(`Registered! Welcome ${cleanHandle}`).setColor('#22c55e');
+          this.time.delayedCall(650, () => this.scene.start('MenuScene'));
+        } else {
+          this.statusTxt.setText('Check your email inbox to confirm, then tap Sign In!').setColor('#facc15');
+        }
+      }
+    }, '14px');
+
+    makeButton(this, cx, 496, 276, 40, 'ALREADY REGISTERED? SIGN IN >', 0x1e293b, '#38bdf8', () => {
+      this.form.destroy();
+      this.scene.start('EmailLoginScene');
+    }, '11px');
+
+    makeButton(this, cx, 608, 200, 44, '< BACK TO LOGIN', 0x1e293b, '#ffffff', () => {
+      this.form.destroy();
+      this.scene.start('LoginScene', { forceStay: true });
+    }, '13px');
+  }
+
+  update(_: number, delta: number) {
+    this.backdrop.update(delta, this.scale.width, this.scale.height);
+  }
+}
+
+// ==========================================
 // 2. 3D ANIMATED MAIN MENU SCENE (LOCKED BEHIND LOGIN)
 // ==========================================
 class MenuScene extends Phaser.Scene {
@@ -646,7 +941,6 @@ class MenuScene extends Phaser.Scene {
   create() {
     const save = loadSave();
 
-    // Hard guard: players cannot access MenuScene without logging in or entering as Guest
     if (save.profile.authMode === 'none' || !save.profile.username) {
       this.scene.start('LoginScene');
       return;
@@ -727,7 +1021,7 @@ class MenuScene extends Phaser.Scene {
     const accountBtnLabel = save.profile.authMode === 'guest'
       ? 'LINK GOOGLE / EMAIL ACCOUNT'
       : `SIGN OUT (${save.profile.authMode.toUpperCase()})`;
-    makeButton(this, cx, 514, 276, 40, accountBtnLabel, save.profile.authMode === 'guest' ? 0x0f172a : 0x7f1d1d, '#38bdf8', async () => {
+    makeButton(this, cx, 514, 276, 40, accountBtnLabel, save.profile.authMode === 'guest' ? 0x1d4ed8 : 0x7f1d1d, '#ffffff', async () => {
       if (save.profile.authMode === 'guest') {
         this.scene.start('LoginScene', { forceStay: true });
       } else {
@@ -2435,6 +2729,9 @@ new Phaser.Game({
   fps: { target: 90, forceSetTimeOut: false },
   scene: [
     LoginScene,
+    GoogleLoginScene,
+    EmailLoginScene,
+    RegisterScene,
     MenuScene,
     LobbyScene,
     LeaderboardScene,
