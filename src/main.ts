@@ -1689,9 +1689,9 @@ class ProfileScene extends Phaser.Scene {
     const cx = this.scale.width / 2;
     this.backdrop = new LiveCyberBackdrop(this, false);
 
-    SocialRealtimeHub.init(
+   SocialRealtimeHub.init(
       sbClient,
-      p.username,
+      save.profile.username,
       (req) => {
         const latest = loadSave();
         if (!latest.friendRequests.some(r => r.fromName === req.fromName) &&
@@ -1699,12 +1699,26 @@ class ProfileScene extends Phaser.Scene {
           latest.friendRequests.unshift(req);
           writeSave(latest);
           synth.sfxEmote();
-          this.showLiveToast(`FRIEND REQUEST FROM ${req.fromName}!`);
-          this.scene.restart();
+          const toast = this.add.text(cx, 24, `NEW FRIEND REQUEST: ${req.fromName}!`, {
+            fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#ffffff',
+            backgroundColor: '#15803d', padding: { x: 12, y: 6 }
+          }).setOrigin(0.5).setDepth(100);
+          this.tweens.add({ targets: toast, y: 42, alpha: 0, delay: 2500, duration: 400, onComplete: () => toast.destroy() });
         }
       },
-      () => {
-        if (this.scene.isActive('ProfileScene')) this.scene.restart();
+      undefined,
+      (acceptedFriend) => {
+        const latest = loadSave();
+        if (!latest.friends.some(f => f.name === acceptedFriend.name)) {
+          latest.friends.push(acceptedFriend);
+          writeSave(latest);
+        }
+        synth.sfxEmote();
+        const toast = this.add.text(cx, 24, `${acceptedFriend.name} ACCEPTED YOUR REQUEST!`, {
+          fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#ffffff',
+          backgroundColor: '#15803d', padding: { x: 12, y: 6 }
+        }).setOrigin(0.5).setDepth(100);
+        this.tweens.add({ targets: toast, y: 42, alpha: 0, delay: 2500, duration: 400, onComplete: () => toast.destroy() });
       }
     );
 
@@ -1885,7 +1899,7 @@ class ProfileScene extends Phaser.Scene {
             }
             save.friendRequests = save.friendRequests.filter(r => r.fromName !== req.fromName);
             writeSave(save);
-            SocialRealtimeHub.sendFriendAccepted(p.username, req.fromName);
+            SocialRealtimeHub.sendFriendAccepted(p.id, p.username, p.mmr, req.fromName);
             this.scene.restart();
           }, '9px');
 
