@@ -1,8 +1,19 @@
+import {
+  FriendEntry,
+  FriendRequest,
+  WINDOW_FRAMES,
+  AVATAR_FRAMES,
+  drawRankCrestBadge,
+  drawAvatarFrameDecoration,
+  AvatarDomOverlay,
+  SocialRealtimeHub
+} from './profile';
+
 declare const Phaser: any;
 declare const supabase: any;
 
 const SUPABASE_URL = 'https://pcremuzjtfaaehurznug.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBjcmVtdXpqdGZhYWVodXJ6bnVnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NTIzMTgsImV4cCI6MjExMTQyODMxOH0.u3sVEnVwiEeVT29B_4LFHdNJ4ACrIl-c1hYvMVgxKbw';
+const SUPABASE_ANON_KEY = 'PASTE_YOUR_REAL_EYJ_ANON_KEY_HERE';
 const REDIRECT_URL = 'https://nazerivahid7-afk.github.io/block-protocol/';
 
 const sbClient = (SUPABASE_URL.startsWith('http') && typeof supabase !== 'undefined')
@@ -26,6 +37,10 @@ interface PlayerProfile {
   totalLines: number;
   hiScore: number;
   avatarColor: string;
+  avatarDataUrl: string;
+  avatarFrame: string;
+  windowFrame: string;
+  gender: 'male' | 'female';
   bio: string;
 }
 
@@ -36,7 +51,8 @@ interface SaveData {
   unlocked: string[];
   equipped: { block: string; frame: string; trail: string };
   prefs: { ghost: boolean; grid: boolean; sensitivity: number };
-  friends: { id: string; name: string; mmr: number }[];
+  friends: FriendEntry[];
+  friendRequests: FriendRequest[];
   profile: PlayerProfile;
 }
 
@@ -48,6 +64,7 @@ const DEFAULT_SAVE: SaveData = {
   equipped: { block: 'block_neon', frame: 'frame_slate', trail: 'trail_std' },
   prefs: { ghost: true, grid: true, sensitivity: 0.9 },
   friends: [],
+  friendRequests: [],
   profile: {
     id: '',
     username: '',
@@ -60,6 +77,10 @@ const DEFAULT_SAVE: SaveData = {
     totalLines: 0,
     hiScore: 0,
     avatarColor: '#00f0f0',
+    avatarDataUrl: '',
+    avatarFrame: 'crest_gold',
+    windowFrame: 'amber',
+    gender: 'male',
     bio: 'Ready for Ranked 1v1!'
   }
 };
@@ -75,6 +96,7 @@ function loadSave(): SaveData {
         equipped: { ...DEFAULT_SAVE.equipped, ...(parsed.equipped || {}) },
         prefs: { ...DEFAULT_SAVE.prefs, ...(parsed.prefs || {}) },
         friends: Array.isArray(parsed.friends) ? parsed.friends : [],
+        friendRequests: Array.isArray(parsed.friendRequests) ? parsed.friendRequests : [],
         profile: { ...DEFAULT_SAVE.profile, ...(parsed.profile || {}) }
       };
     }
@@ -83,7 +105,9 @@ function loadSave(): SaveData {
 }
 
 function writeSave(data: SaveData) {
-  localStorage.setItem('block_protocol_save_v4', JSON.stringify(data));
+  try {
+    localStorage.setItem('block_protocol_save_v4', JSON.stringify(data));
+  } catch {}
   if (data.profile.authMode !== 'none' && data.profile.id) {
     syncProfileToCloud(data.profile);
   }
@@ -150,7 +174,7 @@ function getWinRate(wins: number, losses: number): string {
   return `${Math.round((wins / total) * 100)}%`;
 }
 
-// --- CONSOLE ARCADE PANEL HELPER (MATCHES FIRST PICTURE PODS) ---
+// --- CONSOLE ARCADE PANEL HELPER ---
 function drawConsoleFrame(
   gfx: any,
   x: number,
@@ -164,16 +188,11 @@ function drawConsoleFrame(
   const rimHighlight = shadeColor(shellColor, 48);
   const shellShadow = shadeColor(shellColor, -42);
 
-  // Drop shadow
   gfx.fillStyle(0x000000, 0.55).fillRoundedRect(x + 2, y + 5, w, h, radius);
-  // 3D bottom lip
   gfx.fillStyle(shellShadow, 1).fillRoundedRect(x, y + 3, w, h, radius);
-  // Colored console casing
   gfx.fillStyle(shellColor, 1).fillRoundedRect(x, y, w, h, radius);
-  // Crisp cream/bright outer rim
   gfx.lineStyle(2, rimHighlight, 0.95).strokeRoundedRect(x, y, w, h, radius);
 
-  // Recessed dark screen cavity inside pod
   const padX = 5;
   const topOffset = headerHeight > 0 ? headerHeight : 5;
   const innerW = w - padX * 2;
@@ -438,7 +457,7 @@ function draw3DCell(gfx: any, px: number, py: number, size: number, color: numbe
   gfx.fillRect(ix + 2, iy + 1.5, Math.max(2, isz * 0.35), 1.5);
 }
 
-// --- COSMIC STARFIELD + FLOATING JEWEL TETROMINO BACKDROP (MATCHES PIC 1) ---
+// --- COSMIC STARFIELD + FLOATING JEWEL TETROMINO BACKDROP ---
 class LiveCyberBackdrop {
   gfx: any;
   time = 0;
@@ -480,11 +499,9 @@ class LiveCyberBackdrop {
     this.time += dt;
     this.gfx.clear();
 
-    // Deep cosmic navy space background matching gameplay pic 1
     this.gfx.fillStyle(0x050814, 1).fillRect(0, 0, w, h);
     this.gfx.fillStyle(0x0b152c, 0.58).fillCircle(w * 0.5, h * 0.42, 230);
 
-    // Subtle "+" arcade grid crosshairs in lower space field
     this.gfx.lineStyle(1, 0x1e293b, 0.35);
     for (let gx = 24; gx < w; gx += 32) {
       for (let gy = 24; gy < h; gy += 32) {
@@ -657,7 +674,7 @@ class ArcadeSynth {
 
 const synth = new ArcadeSynth();
 
-// --- CONSOLE ARCADE 3D GLOSSY BUTTON (MATCHES FIRST PICTURE PODS & EXIT PILL) ---
+// --- CONSOLE ARCADE 3D GLOSSY BUTTON ---
 function makeButton(
   scene: any,
   x: number,
@@ -674,14 +691,10 @@ function makeButton(
   const darkLip = shadeColor(bg, -45);
   const topHighlight = shadeColor(bg, 45);
 
-  // Drop shadow + 3D bottom lip
   g.fillStyle(0x000000, 0.5).fillRoundedRect(x - w / 2 + 2, y - h / 2 + 5, w, h, 10);
   g.fillStyle(darkLip, 1).fillRoundedRect(x - w / 2, y - h / 2 + 3, w, h, 10);
-  // Main button body
   g.fillStyle(bg, 1).fillRoundedRect(x - w / 2, y - h / 2, w, h, 10);
-  // Top glossy highlight band (gives the console arcade plastic sheen)
   g.fillStyle(0xffffff, 0.16).fillRoundedRect(x - w / 2 + 3, y - h / 2 + 2, w - 6, h * 0.42, 7);
-  // Crisp bright console rim border
   g.lineStyle(1.8, topHighlight, 0.9).strokeRoundedRect(x - w / 2, y - h / 2, w, h, 10);
 
   const txt = scene.add.text(x, y, label, {
@@ -705,7 +718,7 @@ function makeButton(
 }
 
 // ==========================================
-// 1A. MAIN AUTHENTICATION GATE SCREEN (CONSOLE ARCADE STYLE)
+// 1A. MAIN AUTHENTICATION GATE SCREEN
 // ==========================================
 class LoginScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
@@ -722,7 +735,6 @@ class LoginScene extends Phaser.Scene {
     const cx = this.scale.width / 2;
     this.backdrop = new LiveCyberBackdrop(this, true);
 
-    // Console Arcade Dual-Tone Title
     this.add.text(cx + 3, 84, 'BLOCK\nPROTOCOL', {
       fontFamily: 'monospace', fontSize: '40px', fontStyle: 'bold', color: '#b45309', align: 'center'
     }).setOrigin(0.5);
@@ -1108,7 +1120,22 @@ class MenuScene extends Phaser.Scene {
     const cx = this.scale.width / 2;
     this.backdrop = new LiveCyberBackdrop(this, true);
 
-    // Console Amber Gold & Lime Currency Pods (matches pic 1 stat pods)
+    // Keep real-time friend requests & presence active from the Main Menu
+    SocialRealtimeHub.init(sbClient, save.profile.username, (req) => {
+      const latest = loadSave();
+      if (!latest.friendRequests.some(r => r.fromName === req.fromName) &&
+          !latest.friends.some(f => f.name === req.fromName)) {
+        latest.friendRequests.unshift(req);
+        writeSave(latest);
+        synth.sfxEmote();
+        const toast = this.add.text(cx, 24, `NEW FRIEND REQUEST: ${req.fromName}!`, {
+          fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#ffffff',
+          backgroundColor: '#15803d', padding: { x: 12, y: 6 }
+        }).setOrigin(0.5).setDepth(100);
+        this.tweens.add({ targets: toast, y: 42, alpha: 0, delay: 2500, duration: 400, onComplete: () => toast.destroy() });
+      }
+    });
+
     const hud = this.add.graphics();
     drawConsoleFrame(hud, 14, 10, 158, 42, 0xf59e0b, 16, 9);
     drawConsoleFrame(hud, this.scale.width - 172, 10, 158, 42, 0x84cc16, 16, 9);
@@ -1127,7 +1154,6 @@ class MenuScene extends Phaser.Scene {
       fontFamily: 'monospace', fontSize: '13px', fontStyle: 'bold', color: '#ffffff'
     }).setOrigin(0.5);
 
-    // Console Player Banner Pod
     const rank = getRankBadge(save.profile.mmr);
     const wr = getWinRate(save.profile.wins, save.profile.losses);
     const modeTag = save.profile.authMode === 'guest' ? 'GUEST' : rank.title;
@@ -1144,7 +1170,6 @@ class MenuScene extends Phaser.Scene {
       '11px'
     );
 
-    // Console Arcade Bold Gold/Amber Title with White Rim
     this.titleDepth = this.add.text(cx + 3, 150, 'BLOCK\nPROTOCOL', {
       fontFamily: 'monospace', fontSize: '38px', fontStyle: 'bold', color: '#b45309', align: 'center'
     }).setOrigin(0.5);
@@ -1163,7 +1188,6 @@ class MenuScene extends Phaser.Scene {
       ease: 'Sine.easeInOut'
     });
 
-    // Main Console Arcade Action Buttons
     makeButton(this, cx, 232, 276, 46, 'MULTIPLAYER ARENA (1v1)', 0x7c3aed, '#ffffff', () => {
       this.scene.start('LobbyScene');
     });
@@ -1184,9 +1208,10 @@ class MenuScene extends Phaser.Scene {
       this.scene.start('GlobalChatScene');
     }, '12px');
 
-    makeButton(this, cx - 70, 458, 134, 42, 'PROFILE/FRIENDS', 0x475569, '#ffffff', () => {
+    const reqBadge = save.friendRequests.length > 0 ? ` (${save.friendRequests.length})` : '';
+    makeButton(this, cx - 70, 458, 134, 42, `PROFILE/FRIENDS${reqBadge}`, 0x475569, '#ffffff', () => {
       this.scene.start('ProfileScene');
-    }, '11px');
+    }, '10px');
 
     makeButton(this, cx + 70, 458, 134, 42, 'CUSTOM SHOP', 0xea580c, '#ffffff', () => {
       this.scene.start('ShopScene');
@@ -1226,7 +1251,7 @@ class MenuScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 3. MULTIPLAYER ARENA LOBBY (CONSOLE ARCADE STYLE)
+// 3. MULTIPLAYER ARENA LOBBY
 // ==========================================
 class LobbyScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
@@ -1271,7 +1296,6 @@ class LobbyScene extends Phaser.Scene {
       }, '12px');
     });
 
-    // Console Pod around Room Code & Queue Info
     const pod = this.add.graphics();
     drawConsoleFrame(pod, 18, 130, this.scale.width - 36, 198, 0xf59e0b, 26, 12);
 
@@ -1442,7 +1466,7 @@ class LobbyScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 4. GLOBAL RANKED LEADERBOARD SCENE (CONSOLE ARCADE PODS)
+// 4. GLOBAL RANKED LEADERBOARD SCENE
 // ==========================================
 class LeaderboardScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
@@ -1545,7 +1569,7 @@ class LeaderboardScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 5. REAL-TIME GLOBAL CHAT SCENE (CONSOLE POD + MODAL)
+// 5. REAL-TIME GLOBAL CHAT SCENE
 // ==========================================
 class GlobalChatScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
@@ -1561,7 +1585,6 @@ class GlobalChatScene extends Phaser.Scene {
     const cx = this.scale.width / 2;
     this.backdrop = new LiveCyberBackdrop(this, false);
 
-    // Console Amber Header + Dark Chat Screen Pod
     const box = this.add.graphics();
     drawConsoleFrame(box, 14, 18, this.scale.width - 28, 432, 0xf59e0b, 32, 14);
 
@@ -1651,10 +1674,12 @@ class GlobalChatScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 6. PROFILE STATS, CUSTOMIZATION & FRIENDS LIST (CONSOLE PODS)
+// 6. PROFILE STATS, CUSTOM AVATAR/GIF, CREST & SOCIAL TABS SCENE
 // ==========================================
 class ProfileScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
+  activeTab: 'ALL' | 'ONLINE' | 'OFFLINE' | 'REQUESTS' = 'ALL';
+  avatarOverlay: AvatarDomOverlay | null = null;
 
   constructor() { super('ProfileScene'); }
 
@@ -1664,43 +1689,90 @@ class ProfileScene extends Phaser.Scene {
     const cx = this.scale.width / 2;
     this.backdrop = new LiveCyberBackdrop(this, false);
 
-    // Console Amber Pod for Player Card
-    const card = this.add.graphics();
-    drawConsoleFrame(card, 14, 16, this.scale.width - 28, 256, 0xf59e0b, 28, 14);
+    SocialRealtimeHub.init(
+      sbClient,
+      p.username,
+      (req) => {
+        const latest = loadSave();
+        if (!latest.friendRequests.some(r => r.fromName === req.fromName) &&
+            !latest.friends.some(f => f.name === req.fromName)) {
+          latest.friendRequests.unshift(req);
+          writeSave(latest);
+          synth.sfxEmote();
+          this.showLiveToast(`FRIEND REQUEST FROM ${req.fromName}!`);
+          this.scene.restart();
+        }
+      },
+      () => {
+        if (this.scene.isActive('ProfileScene')) this.scene.restart();
+      }
+    );
 
-    this.add.text(cx, 30, 'PLAYER PROFILE & FRIENDS', {
-      fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#ffffff', stroke: '#78350f', strokeThickness: 3
+    const winTheme = WINDOW_FRAMES.find(w => w.id === p.windowFrame) || WINDOW_FRAMES[0];
+
+    // --- 1. TOP PLAYER PROFILE CONSOLE WINDOW ---
+    const card = this.add.graphics();
+    drawConsoleFrame(card, 14, 12, this.scale.width - 28, 268, winTheme.color, 26, 14);
+
+    this.add.text(cx, 25, 'PLAYER PROFILE', {
+      fontFamily: 'monospace', fontSize: '13px', fontStyle: 'bold', color: '#ffffff', stroke: '#090d16', strokeThickness: 3
     }).setOrigin(0.5);
 
-    // Red/Amber Chibi Mascot Avatar Box matching pic 1
-    const avCol = Phaser.Display.Color.HexStringToColor(p.avatarColor).color;
-    card.fillStyle(0xf59e0b, 1).fillRoundedRect(26, 54, 52, 56, 10);
-    card.fillStyle(0xdc2626, 1).fillRoundedRect(30, 58, 44, 48, 7);
-    card.lineStyle(2, 0xfef08a, 0.9).strokeRoundedRect(26, 54, 52, 56, 10);
-    card.fillStyle(avCol, 1).fillRoundedRect(42, 78, 20, 18, 6);
-    card.fillStyle(0xfde68a, 1).fillCircle(52, 70, 12);
-    card.fillStyle(0x451a03, 1).fillRoundedRect(40, 57, 24, 7, 3);
-
-    const rank = getRankBadge(p.mmr);
-    const wr = getWinRate(p.wins, p.losses);
-    const subAcct = p.authMode === 'guest' ? '[GUEST ACCOUNT]' : `[${p.authMode.toUpperCase()}] ${p.email}`;
-    this.add.text(90, 54, p.username, { fontFamily: 'monospace', fontSize: '17px', fontStyle: 'bold', color: '#ffffff' });
-    this.add.text(90, 76, `${rank.title} TIER  •  ${p.mmr} MMR`, { fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: rank.color });
-    this.add.text(90, 94, subAcct, { fontFamily: 'monospace', fontSize: '9px', color: '#fef08a' });
-    this.add.text(90, 108, `"${p.bio}"`, { fontFamily: 'monospace', fontSize: '10px', color: '#cbd5e1' });
-
-    this.add.text(30, 134, `RECORD: ${p.wins}W - ${p.losses}L (${wr} WINRATE)\nPEAK MMR: ${p.peakMmr}   |   LINES: ${p.totalLines}`, {
-      fontFamily: 'monospace', fontSize: '11px', color: '#ffffff', lineSpacing: 5
+    // Ornate Avatar Frame + Interactive Image/GIF Upload Overlay
+    const avX = 28;
+    const avY = 48;
+    const avSize = 58;
+    drawAvatarFrameDecoration(card, avX, avY, avSize, p.avatarFrame);
+    this.avatarOverlay = new AvatarDomOverlay(this, avX + 2, avY + 2, avSize - 4, p.avatarDataUrl, (dataUrl) => {
+      const s = loadSave();
+      s.profile.avatarDataUrl = dataUrl;
+      writeSave(s);
     });
 
-    makeButton(this, cx - 76, 194, 144, 30, 'EDIT DISPLAY NAME', 0x2563eb, '#ffffff', () => {
+    // Dedicated Custom Rank Crest Showcase (Upper Right of Profile Card)
+    const crestX = this.scale.width - 54;
+    const crestY = 78;
+    const badgeInfo = drawRankCrestBadge(card, crestX, crestY, p.mmr);
+    this.add.text(crestX, crestY + 34, `${badgeInfo.tier}\n${p.mmr} MMR`, {
+      fontFamily: 'monospace', fontSize: '9px', fontStyle: 'bold', color: badgeInfo.color, align: 'center'
+    }).setOrigin(0.5);
+
+    // Username, Two-Option Gender Selector (♂ / ♀ Icons Only), & Bio
+    const wr = getWinRate(p.wins, p.losses);
+    this.add.text(96, 46, p.username, {
+      fontFamily: 'monospace', fontSize: '16px', fontStyle: 'bold', color: '#ffffff'
+    });
+
+    const isMale = p.gender !== 'female';
+    makeButton(this, 114, 78, 32, 24, '♂', isMale ? 0x2563eb : 0x1e293b, isMale ? '#ffffff' : '#64748b', () => {
+      save.profile.gender = 'male';
+      writeSave(save);
+      this.scene.restart();
+    }, '14px');
+
+    makeButton(this, 152, 78, 32, 24, '♀', !isMale ? 0xdb2777 : 0x1e293b, !isMale ? '#ffffff' : '#64748b', () => {
+      save.profile.gender = 'female';
+      writeSave(save);
+      this.scene.restart();
+    }, '14px');
+
+    this.add.text(96, 98, `"${p.bio}"`, {
+      fontFamily: 'monospace', fontSize: '10px', color: '#fef08a', wordWrap: { width: 165 }
+    });
+
+    this.add.text(28, 128, `RECORD: ${p.wins}W - ${p.losses}L (${wr} WR)  •  PEAK: ${p.peakMmr}`, {
+      fontFamily: 'monospace', fontSize: '10px', fontStyle: 'bold', color: '#e2e8f0'
+    });
+
+    // Separate Customization Controls: Name, Bio, Window Frame, Avatar Frame
+    makeButton(this, cx - 76, 162, 144, 28, 'EDIT DISPLAY NAME', 0x2563eb, '#ffffff', () => {
       openInGameInputModal(this, {
         title: 'EDIT DISPLAY NAME',
         subtitle: 'Max 14 characters (letters, numbers, _)',
         placeholder: 'NEW DISPLAY NAME',
         initialValue: p.username,
         maxLength: 14,
-        accentColor: 0xf59e0b,
+        accentColor: winTheme.color,
         confirmLabel: 'SAVE',
         onConfirm: (nextName) => {
           const clean = nextName.replace(/[^a-zA-Z0-9_]/g, '').toUpperCase().substring(0, 14);
@@ -1713,22 +1785,14 @@ class ProfileScene extends Phaser.Scene {
       });
     }, '10px');
 
-    makeButton(this, cx + 76, 194, 144, 30, 'CYCLE AVATAR COLOR', 0xd97706, '#ffffff', () => {
-      const colors = ['#00f0f0', '#facc15', '#f43f5e', '#a855f7', '#22c55e', '#f97316'];
-      const next = colors[(colors.indexOf(p.avatarColor) + 1) % colors.length];
-      save.profile.avatarColor = next;
-      writeSave(save);
-      this.scene.restart();
-    }, '10px');
-
-    makeButton(this, cx, 234, 296, 30, 'EDIT PROFILE BIO TAGLINE', 0x334155, '#fef08a', () => {
+    makeButton(this, cx + 76, 162, 144, 28, 'EDIT BIO TAGLINE', 0x334155, '#fef08a', () => {
       openInGameInputModal(this, {
         title: 'EDIT PROFILE BIO',
         subtitle: 'Custom status tagline (max 32 chars)',
         placeholder: 'Enter tagline...',
         initialValue: p.bio,
         maxLength: 32,
-        accentColor: 0x84cc16,
+        accentColor: winTheme.color,
         confirmLabel: 'SAVE',
         onConfirm: (bio) => {
           save.profile.bio = bio.substring(0, 32);
@@ -1738,57 +1802,152 @@ class ProfileScene extends Phaser.Scene {
       });
     }, '10px');
 
-    // Lime Console Pod for Friends List
-    const friendBox = this.add.graphics();
-    drawConsoleFrame(friendBox, 14, 286, this.scale.width - 28, 292, 0x84cc16, 34, 14);
+    const avFrameDef = AVATAR_FRAMES.find(a => a.id === p.avatarFrame) || AVATAR_FRAMES[0];
+    makeButton(this, cx - 76, 198, 144, 28, `WINDOW: ${winTheme.name.split(' ')[0]}`, winTheme.color, '#ffffff', () => {
+      const nextIdx = (WINDOW_FRAMES.findIndex(w => w.id === p.windowFrame) + 1) % WINDOW_FRAMES.length;
+      save.profile.windowFrame = WINDOW_FRAMES[nextIdx].id;
+      writeSave(save);
+      this.scene.restart();
+    }, '10px');
 
-    this.add.text(28, 303, `FRIENDS LIST (${save.friends.length})`, {
-      fontFamily: 'monospace', fontSize: '13px', fontStyle: 'bold', color: '#ffffff', stroke: '#365314', strokeThickness: 3
+    makeButton(this, cx + 76, 198, 144, 28, `AVATAR: ${avFrameDef.name.split(' ')[0]}`, 0x7c3aed, '#ffffff', () => {
+      const nextIdx = (AVATAR_FRAMES.findIndex(a => a.id === p.avatarFrame) + 1) % AVATAR_FRAMES.length;
+      save.profile.avatarFrame = AVATAR_FRAMES[nextIdx].id;
+      writeSave(save);
+      this.scene.restart();
+    }, '10px');
+
+    this.add.text(cx, 224, 'TAP AVATAR PORTRAIT TO UPLOAD CUSTOM IMAGE OR GIF', {
+      fontFamily: 'monospace', fontSize: '9px', color: '#94a3b8'
+    }).setOrigin(0.5);
+
+    // --- 2. FRIENDS & SOCIAL TABS CONSOLE WINDOW ---
+    const friendBox = this.add.graphics();
+    drawConsoleFrame(friendBox, 14, 288, this.scale.width - 28, 314, winTheme.color, 32, 14);
+
+    this.add.text(26, 304, 'SOCIAL & FRIENDS', {
+      fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: '#ffffff', stroke: '#090d16', strokeThickness: 3
     }).setOrigin(0, 0.5);
 
-    makeButton(this, this.scale.width - 84, 303, 120, 26, '+ ADD BY NAME', 0x15803d, '#ffffff', () => {
+    makeButton(this, this.scale.width - 80, 304, 114, 24, '+ SEND REQUEST', 0x15803d, '#ffffff', () => {
       openInGameInputModal(this, {
-        title: 'ADD ARENA FRIEND',
-        subtitle: 'Enter rival player username (max 14 chars)',
+        title: 'SEND FRIEND REQUEST',
+        subtitle: 'Enter player username (max 14 chars)',
         placeholder: 'E.G. TETRA_KING',
         maxLength: 14,
         accentColor: 0x84cc16,
-        confirmLabel: 'ADD',
-        onConfirm: (fname) => {
-          const clean = fname.replace(/[^a-zA-Z0-9_]/g, '').toUpperCase().substring(0, 14);
-          if (clean && !save.friends.some(f => f.name === clean)) {
-            save.friends.push({ id: clean, name: clean, mmr: 1000 });
-            writeSave(save);
-            this.scene.restart();
+        confirmLabel: 'SEND',
+        onConfirm: (targetName) => {
+          const clean = targetName.replace(/[^a-zA-Z0-9_]/g, '').toUpperCase().substring(0, 14);
+          if (clean && clean !== p.username) {
+            SocialRealtimeHub.sendFriendRequest(p.id, p.username, p.mmr, clean);
+            this.showLiveToast(`FRIEND REQUEST SENT TO ${clean}!`);
           }
         }
       });
-    }, '10px');
+    }, '9px');
 
-    if (save.friends.length === 0) {
-      this.add.text(cx, 440, 'No friends added yet.\nAdd rivals after 1v1 duels or tap + ADD BY NAME!', {
-        fontFamily: 'monospace', fontSize: '11px', color: '#94a3b8', align: 'center', lineSpacing: 5
-      }).setOrigin(0.5);
+    const reqCount = save.friendRequests.length;
+    const tabs: { id: 'ALL' | 'ONLINE' | 'OFFLINE' | 'REQUESTS'; label: string }[] = [
+      { id: 'ALL', label: `ALL (${save.friends.length})` },
+      { id: 'ONLINE', label: 'ONLINE' },
+      { id: 'OFFLINE', label: 'OFFLINE' },
+      { id: 'REQUESTS', label: reqCount > 0 ? `REQ (${reqCount})` : 'REQUESTS' }
+    ];
+
+    tabs.forEach((t, idx) => {
+      const tx = 58 + idx * 81;
+      const isSelected = this.activeTab === t.id;
+      const tabBg = isSelected ? 0x2563eb : (t.id === 'REQUESTS' && reqCount > 0 ? 0xd97706 : 0x1e293b);
+      makeButton(this, tx, 340, 76, 26, t.label, tabBg, isSelected ? '#ffffff' : '#cbd5e1', () => {
+        this.activeTab = t.id;
+        this.scene.restart();
+      }, '9px');
+    });
+
+    if (this.activeTab === 'REQUESTS') {
+      if (save.friendRequests.length === 0) {
+        this.add.text(cx, 465, 'No pending friend requests.\nIncoming requests appear here in real time!', {
+          fontFamily: 'monospace', fontSize: '11px', color: '#94a3b8', align: 'center', lineSpacing: 5
+        }).setOrigin(0.5);
+      } else {
+        save.friendRequests.slice(0, 4).forEach((req, idx) => {
+          const ry = 384 + idx * 48;
+          const rCard = this.add.graphics();
+          rCard.fillStyle(0x1e293b, 0.95).fillRoundedRect(24, ry - 18, this.scale.width - 48, 38, 8);
+          this.add.text(34, ry, `${req.fromName} (${req.fromMmr} MMR)`, {
+            fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#fef08a'
+          }).setOrigin(0, 0.5);
+
+          makeButton(this, this.scale.width - 102, ry, 54, 24, 'ACCEPT', 0x15803d, '#ffffff', () => {
+            if (!save.friends.some(f => f.name === req.fromName)) {
+              save.friends.push({ id: req.fromId, name: req.fromName, mmr: req.fromMmr });
+            }
+            save.friendRequests = save.friendRequests.filter(r => r.fromName !== req.fromName);
+            writeSave(save);
+            SocialRealtimeHub.sendFriendAccepted(p.username, req.fromName);
+            this.scene.restart();
+          }, '9px');
+
+          makeButton(this, this.scale.width - 44, ry, 48, 24, 'DENY', 0x991b1b, '#fecaca', () => {
+            save.friendRequests = save.friendRequests.filter(r => r.fromName !== req.fromName);
+            writeSave(save);
+            this.scene.restart();
+          }, '9px');
+        });
+      }
     } else {
-      save.friends.slice(0, 5).forEach((fr, idx) => {
-        const fy = 352 + idx * 44;
-        const fCard = this.add.graphics();
-        fCard.fillStyle(0x1e293b, 0.9).fillRoundedRect(24, fy - 16, this.scale.width - 48, 34, 8);
-        this.add.text(34, fy, `${fr.name}  •  ${getRankBadge(fr.mmr).title}`, {
-          fontFamily: 'monospace', fontSize: '12px', color: '#ffffff'
-        }).setOrigin(0, 0.5);
+      const enriched = save.friends.map(f => ({
+        ...f,
+        online: SocialRealtimeHub.isUserOnline(f.name)
+      }));
+      const filtered = this.activeTab === 'ONLINE'
+        ? enriched.filter(f => f.online)
+        : this.activeTab === 'OFFLINE'
+          ? enriched.filter(f => !f.online)
+          : enriched;
 
-        makeButton(this, this.scale.width - 60, fy, 56, 24, 'REMOVE', 0x991b1b, '#fecaca', () => {
-          save.friends = save.friends.filter(x => x.name !== fr.name);
-          writeSave(save);
-          this.scene.restart();
-        }, '9px');
-      });
+      if (filtered.length === 0) {
+        this.add.text(cx, 465, `No friends in ${this.activeTab} list.`, {
+          fontFamily: 'monospace', fontSize: '11px', color: '#94a3b8', align: 'center'
+        }).setOrigin(0.5);
+      } else {
+        filtered.slice(0, 4).forEach((fr, idx) => {
+          const fy = 384 + idx * 48;
+          const fCard = this.add.graphics();
+          fCard.fillStyle(0x1e293b, 0.92).fillRoundedRect(24, fy - 18, this.scale.width - 48, 38, 8);
+
+          fCard.fillStyle(fr.online ? 0x22c55e : 0x64748b, 1).fillCircle(36, fy, 4.5);
+
+          this.add.text(48, fy - 6, fr.name, {
+            fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#ffffff'
+          }).setOrigin(0, 0.5);
+
+          this.add.text(48, fy + 8, `${fr.online ? 'ONLINE' : 'OFFLINE'} • ${getRankBadge(fr.mmr).title}`, {
+            fontFamily: 'monospace', fontSize: '9px', color: fr.online ? '#4ade80' : '#94a3b8'
+          }).setOrigin(0, 0.5);
+
+          makeButton(this, this.scale.width - 56, fy, 56, 24, 'REMOVE', 0x991b1b, '#fecaca', () => {
+            save.friends = save.friends.filter(x => x.name !== fr.name);
+            writeSave(save);
+            this.scene.restart();
+          }, '9px');
+        });
+      }
     }
 
-    makeButton(this, cx, 625, 180, 42, '< BACK TO MENU', 0x991b1b, '#ffffff', () => {
+    makeButton(this, cx, 636, 180, 42, '< BACK TO MENU', 0x991b1b, '#ffffff', () => {
       this.scene.start('MenuScene');
     });
+  }
+
+  showLiveToast(msg: string) {
+    const cx = this.scale.width / 2;
+    const toast = this.add.text(cx, 24, msg, {
+      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#ffffff',
+      backgroundColor: '#15803d', padding: { x: 12, y: 6 }
+    }).setOrigin(0.5).setDepth(100);
+    this.tweens.add({ targets: toast, y: 40, alpha: 0, delay: 2200, duration: 400, onComplete: () => toast.destroy() });
   }
 
   update(_: number, delta: number) {
@@ -1797,7 +1956,7 @@ class ProfileScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 7. CAMPAIGN STAGE SELECT SCENE (CONSOLE PODS)
+// 7. CAMPAIGN STAGE SELECT SCENE
 // ==========================================
 class CampaignScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
@@ -1838,7 +1997,7 @@ class CampaignScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 8. DUAL-CURRENCY CUSTOMIZATION SHOP (CONSOLE PODS)
+// 8. DUAL-CURRENCY CUSTOMIZATION SHOP
 // ==========================================
 class ShopScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
@@ -1914,7 +2073,7 @@ class ShopScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 9. PREFERENCES & CONTROLS SCENE (CONSOLE PODS)
+// 9. PREFERENCES & CONTROLS SCENE
 // ==========================================
 class PrefsScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
@@ -1948,7 +2107,6 @@ class PrefsScene extends Phaser.Scene {
       this.scene.restart();
     });
 
-    // Console Pod for Touch Controls Guide
     const guidePod = this.add.graphics();
     drawConsoleFrame(guidePod, 18, 266, this.scale.width - 36, 250, 0xf59e0b, 30, 14);
 
@@ -2216,7 +2374,7 @@ class GameScene extends Phaser.Scene {
           } else if (payload.type === 'emote') {
             this.showFloatingEmote(`${this.opponentId}: "${payload.text}"`, '#38bdf8');
           } else if (payload.type === 'friend_req') {
-            this.showFloatingEmote(`${this.opponentId} ADDED YOU!`, '#22c55e');
+            this.showFloatingEmote(`${this.opponentId} SENT A FRIEND REQUEST!`, '#84cc16');
           } else if (payload.type === 'rematch_req') {
             this.oppRematchReady = true;
             this.checkRematchStart();
@@ -2491,7 +2649,7 @@ class GameScene extends Phaser.Scene {
     rematchBtn.zone.setDepth(32);
 
     const alreadyFriend = this.save.friends.some(f => f.name === this.opponentId);
-    const friendLabel = alreadyFriend ? `FRIEND ADDED (${this.opponentId}) ✓` : `ADD FRIEND (${this.opponentId})`;
+    const friendLabel = alreadyFriend ? `FRIEND ADDED (${this.opponentId}) ✓` : `SEND FRIEND REQUEST (${this.opponentId})`;
     const friendBtn = makeButton(
       this,
       cx,
@@ -2503,10 +2661,9 @@ class GameScene extends Phaser.Scene {
       '#ffffff',
       () => {
         if (!this.save.friends.some(f => f.name === this.opponentId)) {
-          this.save.friends.push({ id: this.opponentId, name: this.opponentId, mmr: this.opponentMmr });
-          writeSave(this.save);
-          friendBtn.txt.setText(`FRIEND ADDED (${this.opponentId}) ✓`);
-          this.showFloatingEmote(`ADDED ${this.opponentId} TO FRIENDS!`, '#84cc16');
+          SocialRealtimeHub.sendFriendRequest(this.save.profile.id, this.playerId, this.save.profile.mmr, this.opponentId);
+          friendBtn.txt.setText(`REQUEST SENT (${this.opponentId}) ✓`);
+          this.showFloatingEmote(`REQUEST SENT TO ${this.opponentId}!`, '#84cc16');
           if (this.channel && !this.isBot) {
             this.channel.send({
               type: 'broadcast',
@@ -2516,7 +2673,7 @@ class GameScene extends Phaser.Scene {
           }
         }
       },
-      '12px'
+      '11px'
     );
     friendBtn.g.setDepth(30);
     friendBtn.txt.setDepth(31);
@@ -2626,7 +2783,6 @@ class GameScene extends Phaser.Scene {
     }
   }
 
-  // --- AXIS-LOCKED PRECISION GESTURE CONTROLLER ---
   setupGestures() {
     let startX = 0;
     let startY = 0;
