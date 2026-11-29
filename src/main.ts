@@ -141,13 +141,47 @@ function getRankBadge(mmr: number): { title: string; color: string } {
   if (mmr >= 1450) return { title: 'PLATINUM', color: '#2dd4bf' };
   if (mmr >= 1200) return { title: 'GOLD', color: '#facc15' };
   if (mmr >= 1050) return { title: 'SILVER', color: '#cbd5e1' };
-  return { title: 'BRONZE', color: '#d97706' };
+  return { title: 'BRONZE', color: '#fb923c' };
 }
 
 function getWinRate(wins: number, losses: number): string {
   const total = wins + losses;
   if (total === 0) return '0%';
   return `${Math.round((wins / total) * 100)}%`;
+}
+
+// --- CONSOLE ARCADE PANEL HELPER (MATCHES FIRST PICTURE PODS) ---
+function drawConsoleFrame(
+  gfx: any,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  shellColor = 0xf59e0b,
+  headerHeight = 0,
+  radius = 12
+) {
+  const rimHighlight = shadeColor(shellColor, 48);
+  const shellShadow = shadeColor(shellColor, -42);
+
+  // Drop shadow
+  gfx.fillStyle(0x000000, 0.55).fillRoundedRect(x + 2, y + 5, w, h, radius);
+  // 3D bottom lip
+  gfx.fillStyle(shellShadow, 1).fillRoundedRect(x, y + 3, w, h, radius);
+  // Colored console casing
+  gfx.fillStyle(shellColor, 1).fillRoundedRect(x, y, w, h, radius);
+  // Crisp cream/bright outer rim
+  gfx.lineStyle(2, rimHighlight, 0.95).strokeRoundedRect(x, y, w, h, radius);
+
+  // Recessed dark screen cavity inside pod
+  const padX = 5;
+  const topOffset = headerHeight > 0 ? headerHeight : 5;
+  const innerW = w - padX * 2;
+  const innerH = h - topOffset - 5;
+  if (innerW > 4 && innerH > 4) {
+    gfx.fillStyle(0x090d16, 1).fillRoundedRect(x + padX, y + topOffset, innerW, innerH, Math.max(4, radius - 4));
+    gfx.lineStyle(1, 0x1e293b, 0.9).strokeRoundedRect(x + padX, y + topOffset, innerW, innerH, Math.max(4, radius - 4));
+  }
 }
 
 // --- NATIVE HTML INPUT OVERLAY MANAGER (ZERO BROWSER ALERTS) ---
@@ -196,21 +230,21 @@ class ScreenFormOverlay {
     input.style.pointerEvents = 'auto';
     input.style.boxSizing = 'border-box';
     input.style.background = '#090d16';
-    input.style.color = '#f8fafc';
-    input.style.border = '1.5px solid #38bdf8';
+    input.style.color = '#ffffff';
+    input.style.border = '2px solid #f59e0b';
     input.style.borderRadius = '8px';
     input.style.fontFamily = 'monospace';
     input.style.fontWeight = 'bold';
     input.style.outline = 'none';
-    input.style.boxShadow = 'inset 0 2px 6px rgba(0,0,0,0.6)';
+    input.style.boxShadow = 'inset 0 2px 6px rgba(0,0,0,0.7)';
 
     input.addEventListener('focus', () => {
-      input.style.borderColor = '#00f0f0';
-      input.style.boxShadow = '0 0 10px rgba(0, 240, 240, 0.35)';
+      input.style.borderColor = '#fef08a';
+      input.style.boxShadow = '0 0 10px rgba(250, 204, 21, 0.45)';
     });
     input.addEventListener('blur', () => {
-      input.style.borderColor = '#38bdf8';
-      input.style.boxShadow = 'inset 0 2px 6px rgba(0,0,0,0.6)';
+      input.style.borderColor = '#f59e0b';
+      input.style.boxShadow = 'inset 0 2px 6px rgba(0,0,0,0.7)';
     });
 
     this.container.appendChild(input);
@@ -268,7 +302,7 @@ class ScreenFormOverlay {
   }
 }
 
-// --- IN-GAME MODAL WINDOW FOR TEXT INPUT (REPLACES ALL BROWSER ALERTS) ---
+// --- IN-GAME CONSOLE MODAL WINDOW FOR TEXT INPUT ---
 function openInGameInputModal(
   scene: any,
   opts: {
@@ -284,38 +318,38 @@ function openInGameInputModal(
 ) {
   const cx = scene.scale.width / 2;
   const cy = scene.scale.height / 2 - 40;
-  const accent = opts.accentColor ?? 0x00f0f0;
+  const accent = opts.accentColor ?? 0xf59e0b;
   const nodes: any[] = [];
 
-  // Full-screen blocker so background buttons cannot be clicked while modal is open
   const blocker = scene.add.zone(cx, scene.scale.height / 2, scene.scale.width, scene.scale.height)
     .setInteractive()
     .setDepth(90);
   nodes.push(blocker);
 
   const dim = scene.add.graphics().setDepth(91);
-  dim.fillStyle(0x05070a, 0.84).fillRect(0, 0, scene.scale.width, scene.scale.height);
+  dim.fillStyle(0x050814, 0.86).fillRect(0, 0, scene.scale.width, scene.scale.height);
   nodes.push(dim);
 
-  const cardW = 316;
-  const cardH = 224;
+  const cardW = 318;
+  const cardH = 228;
   const card = scene.add.graphics().setDepth(92);
-  card.fillStyle(0x0f172a, 0.98).fillRoundedRect(cx - cardW / 2, cy - cardH / 2, cardW, cardH, 16);
-  card.lineStyle(2, accent, 1).strokeRoundedRect(cx - cardW / 2, cy - cardH / 2, cardW, cardH, 16);
+  drawConsoleFrame(card, cx - cardW / 2, cy - cardH / 2, cardW, cardH, accent, 32, 14);
   nodes.push(card);
 
-  const titleTxt = scene.add.text(cx, cy - 78, opts.title, {
+  const titleTxt = scene.add.text(cx, cy - cardH / 2 + 16, opts.title, {
     fontFamily: 'monospace',
-    fontSize: '16px',
+    fontSize: '14px',
     fontStyle: 'bold',
-    color: '#ffffff'
+    color: '#ffffff',
+    stroke: '#78350f',
+    strokeThickness: 3
   }).setOrigin(0.5).setDepth(93);
   nodes.push(titleTxt);
 
   const subTxt = scene.add.text(cx, cy - 52, opts.subtitle, {
     fontFamily: 'monospace',
     fontSize: '11px',
-    color: '#94a3b8'
+    color: '#fef08a'
   }).setOrigin(0.5).setDepth(93);
   nodes.push(subTxt);
 
@@ -335,7 +369,7 @@ function openInGameInputModal(
 
   form.onEnter('modal_input', submit);
 
-  const cancelBtn = makeButton(scene, cx - 72, cy + 62, 130, 42, 'CANCEL', 0x334155, '#cbd5e1', () => {
+  const cancelBtn = makeButton(scene, cx - 72, cy + 62, 130, 42, 'CANCEL', 0x991b1b, '#ffffff', () => {
     closeModal();
   }, '13px');
   cancelBtn.g.setDepth(93);
@@ -343,7 +377,7 @@ function openInGameInputModal(
   cancelBtn.zone.setDepth(95);
   nodes.push(cancelBtn.g, cancelBtn.txt, cancelBtn.zone);
 
-  const okBtn = makeButton(scene, cx + 72, cy + 62, 130, 42, opts.confirmLabel || 'SAVE', 0x059669, '#ffffff', () => {
+  const okBtn = makeButton(scene, cx + 72, cy + 62, 130, 42, opts.confirmLabel || 'SAVE', 0x65a30d, '#ffffff', () => {
     submit();
   }, '13px');
   okBtn.g.setDepth(93);
@@ -352,7 +386,7 @@ function openInGameInputModal(
   nodes.push(okBtn.g, okBtn.txt, okBtn.zone);
 }
 
-// --- COLOR SHADING HELPER FOR 3D BEVELS ---
+// --- COLOR SHADING HELPER ---
 function shadeColor(color: number, percent: number): number {
   const r = Math.min(255, Math.max(0, ((color >> 16) & 0xff) + Math.round(255 * (percent / 100))));
   const g = Math.min(255, Math.max(0, ((color >> 8) & 0xff) + Math.round(255 * (percent / 100))));
@@ -369,7 +403,6 @@ function draw3DCell(gfx: any, px: number, py: number, size: number, color: numbe
   const bottomDark = shadeColor(color, -48);
   const core = shadeColor(color, 6);
 
-  // Outer dark rim for crisp block separation
   gfx.fillStyle(0x060912, alpha * 0.9);
   gfx.fillRoundedRect(px, py, size, size, 3);
 
@@ -377,47 +410,40 @@ function draw3DCell(gfx: any, px: number, py: number, size: number, color: numbe
   const iy = py + 0.75;
   const isz = size - 1.5;
 
-  // Base fill
   gfx.fillStyle(color, alpha);
   gfx.fillRoundedRect(ix, iy, isz, isz, 2.5);
 
-  // Top pyramid facet (bright specular highlight)
   gfx.fillStyle(topLight, alpha * 0.95);
   gfx.fillTriangle(ix, iy, ix + isz, iy, ix + isz - bevel, iy + bevel);
   gfx.fillTriangle(ix, iy, ix + isz - bevel, iy + bevel, ix + bevel, iy + bevel);
 
-  // Left pyramid facet
   gfx.fillStyle(leftLight, alpha * 0.9);
   gfx.fillTriangle(ix, iy, ix + bevel, iy + bevel, ix + bevel, iy + isz - bevel);
   gfx.fillTriangle(ix, iy, ix + bevel, iy + isz - bevel, ix, iy + isz);
 
-  // Right pyramid facet
   gfx.fillStyle(rightDark, alpha * 0.95);
   gfx.fillTriangle(ix + isz, iy, ix + isz, iy + isz, ix + isz - bevel, iy + isz - bevel);
   gfx.fillTriangle(ix + isz, iy, ix + isz - bevel, iy + isz - bevel, ix + isz - bevel, iy + bevel);
 
-  // Bottom pyramid facet
   gfx.fillStyle(bottomDark, alpha * 0.98);
   gfx.fillTriangle(ix, iy + isz, ix + isz, iy + isz, ix + isz - bevel, iy + isz - bevel);
   gfx.fillTriangle(ix, iy + isz, ix + isz - bevel, iy + isz - bevel, ix + bevel, iy + isz - bevel);
 
-  // Raised center jewel plateau
   gfx.fillStyle(core, alpha);
   gfx.fillRect(ix + bevel, iy + bevel, isz - bevel * 2, isz - bevel * 2);
 
-  // Glossy top-left glass reflection
   gfx.fillStyle(0xffffff, alpha * 0.42);
   gfx.fillRect(ix + bevel, iy + bevel, isz - bevel * 2, Math.max(1.5, (isz - bevel * 2) * 0.28));
   gfx.fillStyle(0xffffff, alpha * 0.7);
   gfx.fillRect(ix + 2, iy + 1.5, Math.max(2, isz * 0.35), 1.5);
 }
 
-// --- LIVE 3D CYBER-GRID & FLOATING TETROMINO BACKDROP ---
+// --- COSMIC STARFIELD + FLOATING JEWEL TETROMINO BACKDROP (MATCHES PIC 1) ---
 class LiveCyberBackdrop {
   gfx: any;
   time = 0;
   floaters: { x: number; y: number; speed: number; key: string; scale: number }[] = [];
-  particles: { x: number; y: number; r: number; vy: number; alpha: number; color: number }[] = [];
+  stars: { x: number; y: number; r: number; vy: number; alpha: number; color: number }[] = [];
 
   constructor(scene: any, interactiveMenu = false) {
     this.gfx = scene.add.graphics().setDepth(-10);
@@ -425,26 +451,26 @@ class LiveCyberBackdrop {
     const h = scene.scale.height;
     const keys = ['I', 'J', 'L', 'O', 'S', 'T', 'Z'];
 
-    const floaterCount = interactiveMenu ? 9 : 4;
+    const floaterCount = interactiveMenu ? 8 : 4;
     for (let i = 0; i < floaterCount; i++) {
       this.floaters.push({
         x: Math.random() * w,
         y: Math.random() * h,
-        speed: 14 + Math.random() * 22,
+        speed: 12 + Math.random() * 18,
         key: keys[i % keys.length],
-        scale: interactiveMenu ? 0.55 + Math.random() * 0.45 : 0.4
+        scale: interactiveMenu ? 0.65 + Math.random() * 0.35 : 0.5
       });
     }
 
-    const colors = [0x00f0f0, 0xa855f7, 0x3b82f6, 0xfacc15];
-    for (let i = 0; i < 24; i++) {
-      this.particles.push({
+    const starColors = [0xffffff, 0xfef08a, 0x38bdf8, 0xf97316];
+    for (let i = 0; i < 48; i++) {
+      this.stars.push({
         x: Math.random() * w,
         y: Math.random() * h,
-        r: 1 + Math.random() * 2.2,
-        vy: 10 + Math.random() * 25,
-        alpha: 0.15 + Math.random() * 0.4,
-        color: colors[i % colors.length]
+        r: 0.8 + Math.random() * 1.9,
+        vy: 5 + Math.random() * 14,
+        alpha: 0.25 + Math.random() * 0.65,
+        color: starColors[i % starColors.length]
       });
     }
   }
@@ -454,36 +480,28 @@ class LiveCyberBackdrop {
     this.time += dt;
     this.gfx.clear();
 
-    this.gfx.fillStyle(0x070a10, 1).fillRect(0, 0, w, h);
-    this.gfx.fillStyle(0x0f172a, 0.55).fillRect(0, h * 0.52, w, h * 0.48);
+    // Deep cosmic navy space background matching gameplay pic 1
+    this.gfx.fillStyle(0x050814, 1).fillRect(0, 0, w, h);
+    this.gfx.fillStyle(0x0b152c, 0.58).fillCircle(w * 0.5, h * 0.42, 230);
 
-    const horizonY = h * 0.55;
-    const vanishX = w * 0.5;
-    this.gfx.lineStyle(1, 0x00f0f0, 0.12);
-
-    for (let i = -8; i <= 8; i++) {
-      this.gfx.lineBetween(vanishX + i * 26, horizonY, vanishX + i * 95, h);
-    }
-
-    const scroll = (this.time * 0.55) % 1;
-    for (let row = 0; row < 10; row++) {
-      const t = (row + scroll) / 10;
-      const y = horizonY + Math.pow(t, 1.85) * (h - horizonY);
-      this.gfx.lineStyle(1, 0x38bdf8, 0.05 + t * 0.16);
-      this.gfx.lineBetween(0, y, w, y);
-    }
-
-    this.gfx.lineStyle(2, 0x00f0f0, 0.22);
-    this.gfx.lineBetween(0, horizonY, w, horizonY);
-
-    for (const p of this.particles) {
-      p.y -= p.vy * dt;
-      if (p.y < -10) {
-        p.y = h + 10;
-        p.x = Math.random() * w;
+    // Subtle "+" arcade grid crosshairs in lower space field
+    this.gfx.lineStyle(1, 0x1e293b, 0.35);
+    for (let gx = 24; gx < w; gx += 32) {
+      for (let gy = 24; gy < h; gy += 32) {
+        this.gfx.lineBetween(gx - 2, gy, gx + 2, gy);
+        this.gfx.lineBetween(gx, gy - 2, gx, gy + 2);
       }
-      this.gfx.fillStyle(p.color, p.alpha);
-      this.gfx.fillCircle(p.x, p.y, p.r);
+    }
+
+    for (const s of this.stars) {
+      s.y -= s.vy * dt;
+      if (s.y < -8) {
+        s.y = h + 8;
+        s.x = Math.random() * w;
+      }
+      const twinkle = 0.65 + Math.sin(this.time * 2.4 + s.x) * 0.35;
+      this.gfx.fillStyle(s.color, s.alpha * twinkle);
+      this.gfx.fillCircle(s.x, s.y, s.r);
     }
 
     for (const f of this.floaters) {
@@ -494,12 +512,12 @@ class LiveCyberBackdrop {
       }
       const def = SHAPES[f.key];
       if (!def) continue;
-      const sz = Math.round(16 * f.scale);
-      const bobX = Math.sin(this.time * 1.4 + f.y * 0.01) * 12;
+      const sz = Math.round(15 * f.scale);
+      const bobX = Math.sin(this.time * 1.2 + f.y * 0.01) * 10;
       for (let r = 0; r < def.matrix.length; r++) {
         for (let c = 0; c < def.matrix[r].length; c++) {
           if (def.matrix[r][c]) {
-            draw3DCell(this.gfx, f.x + bobX + c * sz, f.y + r * sz, sz, def.color, 0.16);
+            draw3DCell(this.gfx, f.x + bobX + c * sz, f.y + r * sz, sz, def.color, 0.2);
           }
         }
       }
@@ -518,14 +536,14 @@ interface ShopItem {
 }
 
 const SHOP_ITEMS: ShopItem[] = [
-  { id: 'block_neon', category: 'block', name: 'Classic Neon', currency: 'gold', price: 0, color: 0x00f0f0 },
-  { id: 'block_gold', category: 'block', name: 'Cyber Gold', currency: 'gold', price: 150, color: 0xfacc15 },
-  { id: 'block_plasma', category: 'block', name: 'Plasma Ruby', currency: 'diamonds', price: 10, color: 0xf43f5e },
+  { id: 'block_neon', category: 'block', name: 'Classic Jewel', currency: 'gold', price: 0, color: 0x06b6d4 },
+  { id: 'block_gold', category: 'block', name: 'Console Gold', currency: 'gold', price: 150, color: 0xfacc15 },
+  { id: 'block_plasma', category: 'block', name: 'Ruby Jewel', currency: 'diamonds', price: 10, color: 0xf43f5e },
   { id: 'frame_slate', category: 'frame', name: 'Console Amber', currency: 'gold', price: 0, color: 0xf59e0b },
-  { id: 'frame_solar', category: 'frame', name: 'Solar Flare', currency: 'gold', price: 120, color: 0xf97316 },
-  { id: 'frame_void', category: 'frame', name: 'Void Violet', currency: 'diamonds', price: 15, color: 0xa855f7 },
+  { id: 'frame_solar', category: 'frame', name: 'Lime Arcade', currency: 'gold', price: 120, color: 0x84cc16 },
+  { id: 'frame_void', category: 'frame', name: 'Royal Violet', currency: 'diamonds', price: 15, color: 0xa855f7 },
   { id: 'trail_std', category: 'trail', name: 'Standard Beam', currency: 'gold', price: 0, color: 0xffffff },
-  { id: 'trail_fire', category: 'trail', name: 'Inferno Trail', currency: 'gold', price: 200, color: 0xf97316 },
+  { id: 'trail_fire', category: 'trail', name: 'Solar Trail', currency: 'gold', price: 200, color: 0xf97316 },
   { id: 'trail_bolt', category: 'trail', name: 'Hyper Cyan', currency: 'diamonds', price: 20, color: 0x00f0f0 }
 ];
 
@@ -541,12 +559,12 @@ interface StageDef {
 }
 
 const STAGES: StageDef[] = [
-  { id: 1, world: 'W1: NEON FOUNDRY', name: '1-1 Ignition', goalLines: 6, speedMs: 720, star3Sec: 35, star2Sec: 60, rewardGold: 60 },
-  { id: 2, world: 'W1: NEON FOUNDRY', name: '1-2 Smelter', goalLines: 10, speedMs: 650, star3Sec: 55, star2Sec: 90, rewardGold: 80 },
-  { id: 3, world: 'W1: NEON FOUNDRY', name: '1-3 Core Melt', goalLines: 14, speedMs: 580, star3Sec: 75, star2Sec: 115, rewardGold: 110 },
+  { id: 1, world: 'W1: AMBER FOUNDRY', name: '1-1 Ignition', goalLines: 6, speedMs: 720, star3Sec: 35, star2Sec: 60, rewardGold: 60 },
+  { id: 2, world: 'W1: AMBER FOUNDRY', name: '1-2 Smelter', goalLines: 10, speedMs: 650, star3Sec: 55, star2Sec: 90, rewardGold: 80 },
+  { id: 3, world: 'W1: AMBER FOUNDRY', name: '1-3 Core Melt', goalLines: 14, speedMs: 580, star3Sec: 75, star2Sec: 115, rewardGold: 110 },
   { id: 4, world: 'W2: ORBITAL RIG', name: '2-1 Low Grav', goalLines: 16, speedMs: 520, star3Sec: 80, star2Sec: 120, rewardGold: 130 },
   { id: 5, world: 'W2: ORBITAL RIG', name: '2-2 Solar Wind', goalLines: 20, speedMs: 460, star3Sec: 95, star2Sec: 140, rewardGold: 160 },
-  { id: 6, world: 'W3: GLITCH SECTOR', name: '3-1 Overclock', goalLines: 24, speedMs: 400, star3Sec: 110, star2Sec: 160, rewardGold: 220 }
+  { id: 6, world: 'W3: STAR ARENA', name: '3-1 Overclock', goalLines: 24, speedMs: 400, star3Sec: 110, star2Sec: 160, rewardGold: 220 }
 ];
 
 type PvpQueue = 'casual' | 'ranked' | 'arcade';
@@ -639,7 +657,7 @@ class ArcadeSynth {
 
 const synth = new ArcadeSynth();
 
-// --- 3D ELEVATED ARCADE BUTTON ---
+// --- CONSOLE ARCADE 3D GLOSSY BUTTON (MATCHES FIRST PICTURE PODS & EXIT PILL) ---
 function makeButton(
   scene: any,
   x: number,
@@ -654,15 +672,26 @@ function makeButton(
 ) {
   const g = scene.add.graphics();
   const darkLip = shadeColor(bg, -45);
-  const topHighlight = shadeColor(bg, 25);
+  const topHighlight = shadeColor(bg, 45);
 
-  g.fillStyle(0x000000, 0.45).fillRoundedRect(x - w / 2 + 2, y - h / 2 + 6, w, h, 9);
-  g.fillStyle(darkLip, 1).fillRoundedRect(x - w / 2, y - h / 2 + 4, w, h, 9);
-  g.fillStyle(bg, 1).fillRoundedRect(x - w / 2, y - h / 2, w, h, 9);
-  g.lineStyle(1.5, topHighlight, 0.65).strokeRoundedRect(x - w / 2, y - h / 2, w, h, 9);
+  // Drop shadow + 3D bottom lip
+  g.fillStyle(0x000000, 0.5).fillRoundedRect(x - w / 2 + 2, y - h / 2 + 5, w, h, 10);
+  g.fillStyle(darkLip, 1).fillRoundedRect(x - w / 2, y - h / 2 + 3, w, h, 10);
+  // Main button body
+  g.fillStyle(bg, 1).fillRoundedRect(x - w / 2, y - h / 2, w, h, 10);
+  // Top glossy highlight band (gives the console arcade plastic sheen)
+  g.fillStyle(0xffffff, 0.16).fillRoundedRect(x - w / 2 + 3, y - h / 2 + 2, w - 6, h * 0.42, 7);
+  // Crisp bright console rim border
+  g.lineStyle(1.8, topHighlight, 0.9).strokeRoundedRect(x - w / 2, y - h / 2, w, h, 10);
 
   const txt = scene.add.text(x, y, label, {
-    fontFamily: 'monospace', fontSize, fontStyle: 'bold', color: textColor, align: 'center'
+    fontFamily: 'monospace',
+    fontSize,
+    fontStyle: 'bold',
+    color: textColor,
+    align: 'center',
+    stroke: '#090d16',
+    strokeThickness: 2
   }).setOrigin(0.5);
 
   const zone = scene.add.zone(x, y, w, h).setInteractive({ useHandCursor: true });
@@ -676,7 +705,7 @@ function makeButton(
 }
 
 // ==========================================
-// 1A. MAIN AUTHENTICATION GATE SCREEN
+// 1A. MAIN AUTHENTICATION GATE SCREEN (CONSOLE ARCADE STYLE)
 // ==========================================
 class LoginScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
@@ -693,57 +722,57 @@ class LoginScene extends Phaser.Scene {
     const cx = this.scale.width / 2;
     this.backdrop = new LiveCyberBackdrop(this, true);
 
-    this.add.text(cx + 4, 88, 'BLOCK\nPROTOCOL', {
-      fontFamily: 'monospace', fontSize: '40px', fontStyle: 'bold', color: '#0284c7', align: 'center'
+    // Console Arcade Dual-Tone Title
+    this.add.text(cx + 3, 84, 'BLOCK\nPROTOCOL', {
+      fontFamily: 'monospace', fontSize: '40px', fontStyle: 'bold', color: '#b45309', align: 'center'
     }).setOrigin(0.5);
 
-    this.add.text(cx, 83, 'BLOCK\nPROTOCOL', {
-      fontFamily: 'monospace', fontSize: '40px', fontStyle: 'bold', color: '#00f0f0', align: 'center',
-      stroke: '#090d16', strokeThickness: 5
+    this.add.text(cx, 80, 'BLOCK\nPROTOCOL', {
+      fontFamily: 'monospace', fontSize: '40px', fontStyle: 'bold', color: '#facc15', align: 'center',
+      stroke: '#ffffff', strokeThickness: 3
     }).setOrigin(0.5);
 
-    this.add.text(cx, 154, 'COMPETITIVE BLOCK ARENA', {
-      fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: '#facc15'
+    this.add.text(cx, 148, 'CONSOLE ARCADE BLOCK ARENA', {
+      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#84cc16'
     }).setOrigin(0.5);
 
     const panel = this.add.graphics();
-    panel.fillStyle(0x0f172a, 0.92).fillRoundedRect(20, 184, this.scale.width - 40, 390, 16);
-    panel.lineStyle(1.5, 0x38bdf8, 0.45).strokeRoundedRect(20, 184, this.scale.width - 40, 390, 16);
+    drawConsoleFrame(panel, 18, 174, this.scale.width - 36, 404, 0xf59e0b, 30, 14);
 
-    this.add.text(cx, 212, 'PLAYER AUTHENTICATION', {
-      fontFamily: 'monospace', fontSize: '15px', fontStyle: 'bold', color: '#ffffff'
+    this.add.text(cx, 189, 'PLAYER AUTHENTICATION', {
+      fontFamily: 'monospace', fontSize: '13px', fontStyle: 'bold', color: '#ffffff', stroke: '#78350f', strokeThickness: 3
     }).setOrigin(0.5);
 
-    this.statusTxt = this.add.text(cx, 246, 'Checking saved session...', {
-      fontFamily: 'monospace', fontSize: '11px', color: '#38bdf8', align: 'center', wordWrap: { width: 290 }
+    this.statusTxt = this.add.text(cx, 232, 'Checking saved session...', {
+      fontFamily: 'monospace', fontSize: '11px', color: '#fef08a', align: 'center', wordWrap: { width: 290 }
     }).setOrigin(0.5);
 
     const save = await checkActiveSession();
     if (!this.forceStay && save.profile.authMode !== 'none' && save.profile.username) {
-      this.statusTxt.setText(`Signed in as ${save.profile.username} — Entering Arena...`).setColor('#22c55e');
+      this.statusTxt.setText(`Signed in as ${save.profile.username} — Entering Arena...`).setColor('#84cc16');
       this.time.delayedCall(450, () => this.scene.start('MenuScene'));
       return;
     }
 
-    this.statusTxt.setText('Choose a sign-in method to enter the Arena').setColor('#94a3b8');
+    this.statusTxt.setText('Choose a sign-in method to enter the Arena').setColor('#cbd5e1');
 
-    makeButton(this, cx, 304, 276, 50, 'G  CONTINUE WITH GOOGLE', 0x1d4ed8, '#ffffff', () => {
+    makeButton(this, cx, 294, 276, 50, 'G  CONTINUE WITH GOOGLE', 0x2563eb, '#ffffff', () => {
       this.scene.start('GoogleLoginScene');
     }, '14px');
 
-    makeButton(this, cx, 368, 276, 46, 'LOGIN WITH EMAIL', 0x0284c7, '#ffffff', () => {
+    makeButton(this, cx, 358, 276, 46, 'LOGIN WITH EMAIL', 0xd97706, '#ffffff', () => {
       this.scene.start('EmailLoginScene');
     }, '14px');
 
-    makeButton(this, cx, 428, 276, 46, 'REGISTER NEW ACCOUNT', 0x7c3aed, '#ffffff', () => {
+    makeButton(this, cx, 418, 276, 46, 'REGISTER NEW ACCOUNT', 0x7c3aed, '#ffffff', () => {
       this.scene.start('RegisterScene');
     }, '14px');
 
-    this.add.text(cx, 474, '────────────  OR  ────────────', {
-      fontFamily: 'monospace', fontSize: '11px', color: '#475569'
+    this.add.text(cx, 468, '────────────  OR  ────────────', {
+      fontFamily: 'monospace', fontSize: '11px', color: '#f59e0b'
     }).setOrigin(0.5);
 
-    makeButton(this, cx, 520, 276, 44, 'ENTER AS GUEST', 0x1e293b, '#cbd5e1', () => {
+    makeButton(this, cx, 514, 276, 44, 'ENTER AS GUEST', 0x65a30d, '#ffffff', () => {
       const s = loadSave();
       const guestTag = 'GUEST_' + Math.random().toString(36).substring(2, 6).toUpperCase();
       s.profile.id = guestTag;
@@ -755,7 +784,7 @@ class LoginScene extends Phaser.Scene {
     }, '14px');
 
     this.add.text(cx, 616, 'v1.0 • Lowkin Games', {
-      fontFamily: 'monospace', fontSize: '11px', color: '#475569'
+      fontFamily: 'monospace', fontSize: '11px', color: '#fef08a'
     }).setOrigin(0.5);
   }
 
@@ -778,39 +807,38 @@ class GoogleLoginScene extends Phaser.Scene {
     this.backdrop = new LiveCyberBackdrop(this, true);
 
     this.add.text(cx, 72, 'GOOGLE ACCOUNT\nSIGN IN', {
-      fontFamily: 'monospace', fontSize: '26px', fontStyle: 'bold', color: '#38bdf8', align: 'center',
-      stroke: '#090d16', strokeThickness: 4
+      fontFamily: 'monospace', fontSize: '26px', fontStyle: 'bold', color: '#facc15', align: 'center',
+      stroke: '#ffffff', strokeThickness: 2
     }).setOrigin(0.5);
 
     const card = this.add.graphics();
-    card.fillStyle(0x0f172a, 0.94).fillRoundedRect(20, 145, this.scale.width - 40, 360, 16);
-    card.lineStyle(1.5, 0x2563eb, 0.75).strokeRoundedRect(20, 145, this.scale.width - 40, 360, 16);
+    drawConsoleFrame(card, 18, 138, this.scale.width - 36, 370, 0x2563eb, 30, 14);
+
+    this.add.text(cx, 153, 'CLOUD PROFILE & RANK SYNC', {
+      fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: '#ffffff', stroke: '#1e3a8a', strokeThickness: 2
+    }).setOrigin(0.5);
 
     const badge = this.add.graphics();
-    badge.fillStyle(0x1d4ed8, 1).fillCircle(cx, 206, 30);
-    badge.lineStyle(2, 0x60a5fa, 1).strokeCircle(cx, 206, 30);
-    this.add.text(cx, 206, 'G', {
+    badge.fillStyle(0xf59e0b, 1).fillCircle(cx, 214, 30);
+    badge.lineStyle(2.5, 0xfef08a, 1).strokeCircle(cx, 214, 30);
+    this.add.text(cx, 214, 'G', {
       fontFamily: 'monospace', fontSize: '30px', fontStyle: 'bold', color: '#ffffff'
     }).setOrigin(0.5);
 
-    this.add.text(cx, 260, 'CLOUD PROFILE & RANK SYNC', {
-      fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#facc15'
+    this.add.text(cx, 294, '• Syncs Ranked 1v1 MMR & Winrate\n• Preserves Gold, Diamonds & Skins\n• One-tap login across devices', {
+      fontFamily: 'monospace', fontSize: '11px', color: '#e2e8f0', lineSpacing: 7
     }).setOrigin(0.5);
 
-    this.add.text(cx, 310, '• Syncs Ranked 1v1 MMR & Winrate\n• Preserves Gold, Diamonds & Skins\n• One-tap login across devices', {
-      fontFamily: 'monospace', fontSize: '11px', color: '#cbd5e1', lineSpacing: 7
+    this.statusTxt = this.add.text(cx, 372, 'Ready to authenticate with Google', {
+      fontFamily: 'monospace', fontSize: '11px', color: '#fef08a', align: 'center', wordWrap: { width: 280 }
     }).setOrigin(0.5);
 
-    this.statusTxt = this.add.text(cx, 376, 'Ready to authenticate with Google', {
-      fontFamily: 'monospace', fontSize: '11px', color: '#94a3b8', align: 'center', wordWrap: { width: 280 }
-    }).setOrigin(0.5);
-
-    makeButton(this, cx, 434, 276, 52, 'G  PROCEED WITH GOOGLE', 0x1d4ed8, '#ffffff', async () => {
+    makeButton(this, cx, 434, 276, 52, 'G  PROCEED WITH GOOGLE', 0x2563eb, '#ffffff', async () => {
       if (!sbClient) {
         this.statusTxt.setText('Supabase client missing in index.html').setColor('#f43f5e');
         return;
       }
-      this.statusTxt.setText('Opening Google Sign-In...').setColor('#38bdf8');
+      this.statusTxt.setText('Opening Google Sign-In...').setColor('#84cc16');
       const { error } = await sbClient.auth.signInWithOAuth({
         provider: 'google',
         options: { redirectTo: REDIRECT_URL }
@@ -820,7 +848,7 @@ class GoogleLoginScene extends Phaser.Scene {
       }
     }, '14px');
 
-    makeButton(this, cx, 556, 200, 44, '< BACK TO LOGIN', 0x1e293b, '#ffffff', () => {
+    makeButton(this, cx, 558, 200, 44, '< BACK TO LOGIN', 0x991b1b, '#ffffff', () => {
       this.scene.start('LoginScene', { forceStay: true });
     }, '13px');
   }
@@ -844,33 +872,32 @@ class EmailLoginScene extends Phaser.Scene {
     const cx = this.scale.width / 2;
     this.backdrop = new LiveCyberBackdrop(this, true);
 
-    this.add.text(cx, 68, 'EMAIL LOGIN', {
-      fontFamily: 'monospace', fontSize: '28px', fontStyle: 'bold', color: '#00f0f0',
-      stroke: '#090d16', strokeThickness: 4
-    }).setOrigin(0.5);
-
-    this.add.text(cx, 102, 'SIGN IN TO YOUR ARENA ACCOUNT', {
-      fontFamily: 'monospace', fontSize: '11px', color: '#94a3b8'
+    this.add.text(cx, 66, 'EMAIL LOGIN', {
+      fontFamily: 'monospace', fontSize: '28px', fontStyle: 'bold', color: '#facc15',
+      stroke: '#ffffff', strokeThickness: 2
     }).setOrigin(0.5);
 
     const card = this.add.graphics();
-    card.fillStyle(0x0f172a, 0.94).fillRoundedRect(20, 128, this.scale.width - 40, 405, 16);
-    card.lineStyle(1.5, 0x0284c7, 0.7).strokeRoundedRect(20, 128, this.scale.width - 40, 405, 16);
+    drawConsoleFrame(card, 18, 118, this.scale.width - 36, 415, 0xf59e0b, 30, 14);
 
-    this.add.text(42, 152, 'EMAIL ADDRESS', {
-      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#38bdf8'
+    this.add.text(cx, 133, 'SIGN IN TO YOUR ARENA ACCOUNT', {
+      fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: '#ffffff', stroke: '#78350f', strokeThickness: 2
+    }).setOrigin(0.5);
+
+    this.add.text(42, 160, 'EMAIL ADDRESS', {
+      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#fef08a'
     });
 
-    this.add.text(42, 232, 'PASSWORD', {
-      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#38bdf8'
+    this.add.text(42, 238, 'PASSWORD', {
+      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#fef08a'
     });
 
     this.form = new ScreenFormOverlay(this);
-    this.form.addField('email', cx, 192, 276, 42, 'player@email.com', 'email', 64);
-    this.form.addField('password', cx, 272, 276, 42, '••••••••', 'password', 64);
+    this.form.addField('email', cx, 198, 276, 42, 'player@email.com', 'email', 64);
+    this.form.addField('password', cx, 276, 276, 42, '••••••••', 'password', 64);
 
-    this.statusTxt = this.add.text(cx, 326, 'Enter your registered email & password', {
-      fontFamily: 'monospace', fontSize: '11px', color: '#94a3b8', align: 'center', wordWrap: { width: 280 }
+    this.statusTxt = this.add.text(cx, 330, 'Enter your registered email & password', {
+      fontFamily: 'monospace', fontSize: '11px', color: '#cbd5e1', align: 'center', wordWrap: { width: 280 }
     }).setOrigin(0.5);
 
     const submitLogin = async () => {
@@ -918,20 +945,20 @@ class EmailLoginScene extends Phaser.Scene {
         }
         writeSave(s);
         this.form.destroy();
-        this.statusTxt.setText(`Welcome back, ${s.profile.username}!`).setColor('#22c55e');
+        this.statusTxt.setText(`Welcome back, ${s.profile.username}!`).setColor('#84cc16');
         this.time.delayedCall(550, () => this.scene.start('MenuScene'));
       }
     };
 
     this.form.onEnter('password', submitLogin);
-    makeButton(this, cx, 384, 276, 50, 'SIGN IN', 0x0284c7, '#ffffff', submitLogin, '15px');
+    makeButton(this, cx, 388, 276, 50, 'SIGN IN', 0x65a30d, '#ffffff', submitLogin, '15px');
 
-    makeButton(this, cx, 454, 276, 40, 'NEED AN ACCOUNT? REGISTER >', 0x1e293b, '#c084fc', () => {
+    makeButton(this, cx, 458, 276, 40, 'NEED AN ACCOUNT? REGISTER >', 0x7c3aed, '#ffffff', () => {
       this.form.destroy();
       this.scene.start('RegisterScene');
     }, '11px');
 
-    makeButton(this, cx, 576, 200, 44, '< BACK TO LOGIN', 0x1e293b, '#ffffff', () => {
+    makeButton(this, cx, 578, 200, 44, '< BACK TO LOGIN', 0x991b1b, '#ffffff', () => {
       this.form.destroy();
       this.scene.start('LoginScene', { forceStay: true });
     }, '13px');
@@ -957,35 +984,34 @@ class RegisterScene extends Phaser.Scene {
     this.backdrop = new LiveCyberBackdrop(this, true);
 
     this.add.text(cx, 56, 'CREATE ACCOUNT', {
-      fontFamily: 'monospace', fontSize: '26px', fontStyle: 'bold', color: '#c084fc',
-      stroke: '#090d16', strokeThickness: 4
-    }).setOrigin(0.5);
-
-    this.add.text(cx, 88, 'REGISTER YOUR COMPETITIVE PROFILE', {
-      fontFamily: 'monospace', fontSize: '11px', color: '#94a3b8'
+      fontFamily: 'monospace', fontSize: '26px', fontStyle: 'bold', color: '#84cc16',
+      stroke: '#ffffff', strokeThickness: 2
     }).setOrigin(0.5);
 
     const card = this.add.graphics();
-    card.fillStyle(0x0f172a, 0.94).fillRoundedRect(20, 110, this.scale.width - 40, 460, 16);
-    card.lineStyle(1.5, 0x7c3aed, 0.75).strokeRoundedRect(20, 110, this.scale.width - 40, 460, 16);
+    drawConsoleFrame(card, 18, 102, this.scale.width - 36, 468, 0x84cc16, 30, 14);
 
-    this.add.text(42, 130, 'ARENA DISPLAY NAME', {
-      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#c084fc'
+    this.add.text(cx, 117, 'REGISTER YOUR COMPETITIVE PROFILE', {
+      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#ffffff', stroke: '#365314', strokeThickness: 2
+    }).setOrigin(0.5);
+
+    this.add.text(42, 140, 'ARENA DISPLAY NAME', {
+      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#fef08a'
     });
-    this.add.text(42, 206, 'EMAIL ADDRESS', {
-      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#38bdf8'
+    this.add.text(42, 214, 'EMAIL ADDRESS', {
+      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#fef08a'
     });
-    this.add.text(42, 282, 'PASSWORD (MIN 6 CHARS)', {
-      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#38bdf8'
+    this.add.text(42, 288, 'PASSWORD (MIN 6 CHARS)', {
+      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#fef08a'
     });
 
     this.form = new ScreenFormOverlay(this);
-    this.form.addField('username', cx, 168, 276, 40, 'E.G. LOWKIN', 'text', 14);
-    this.form.addField('email', cx, 244, 276, 40, 'player@email.com', 'email', 64);
-    this.form.addField('password', cx, 320, 276, 40, '••••••••', 'password', 64);
+    this.form.addField('username', cx, 176, 276, 40, 'E.G. LOWKIN', 'text', 14);
+    this.form.addField('email', cx, 250, 276, 40, 'player@email.com', 'email', 64);
+    this.form.addField('password', cx, 324, 276, 40, '••••••••', 'password', 64);
 
-    this.statusTxt = this.add.text(cx, 372, 'Fill all fields to create your cloud profile', {
-      fontFamily: 'monospace', fontSize: '11px', color: '#94a3b8', align: 'center', wordWrap: { width: 280 }
+    this.statusTxt = this.add.text(cx, 376, 'Fill all fields to create your cloud profile', {
+      fontFamily: 'monospace', fontSize: '11px', color: '#cbd5e1', align: 'center', wordWrap: { width: 280 }
     }).setOrigin(0.5);
 
     const submitRegister = async () => {
@@ -1034,7 +1060,7 @@ class RegisterScene extends Phaser.Scene {
 
         if (data.session) {
           this.form.destroy();
-          this.statusTxt.setText(`Registered! Welcome ${cleanHandle}`).setColor('#22c55e');
+          this.statusTxt.setText(`Registered! Welcome ${cleanHandle}`).setColor('#84cc16');
           this.time.delayedCall(650, () => this.scene.start('MenuScene'));
         } else {
           this.statusTxt.setText('Check your email inbox to confirm, then tap Sign In!').setColor('#facc15');
@@ -1043,14 +1069,14 @@ class RegisterScene extends Phaser.Scene {
     };
 
     this.form.onEnter('password', submitRegister);
-    makeButton(this, cx, 428, 276, 50, 'REGISTER ACCOUNT', 0x7c3aed, '#ffffff', submitRegister, '14px');
+    makeButton(this, cx, 430, 276, 50, 'REGISTER ACCOUNT', 0x7c3aed, '#ffffff', submitRegister, '14px');
 
-    makeButton(this, cx, 496, 276, 40, 'ALREADY REGISTERED? SIGN IN >', 0x1e293b, '#38bdf8', () => {
+    makeButton(this, cx, 498, 276, 40, 'ALREADY REGISTERED? SIGN IN >', 0xd97706, '#ffffff', () => {
       this.form.destroy();
       this.scene.start('EmailLoginScene');
     }, '11px');
 
-    makeButton(this, cx, 608, 200, 44, '< BACK TO LOGIN', 0x1e293b, '#ffffff', () => {
+    makeButton(this, cx, 610, 200, 44, '< BACK TO LOGIN', 0x991b1b, '#ffffff', () => {
       this.form.destroy();
       this.scene.start('LoginScene', { forceStay: true });
     }, '13px');
@@ -1062,7 +1088,7 @@ class RegisterScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 2. 3D ANIMATED MAIN MENU SCENE
+// 2. CONSOLE ARCADE MAIN MENU SCENE
 // ==========================================
 class MenuScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
@@ -1082,47 +1108,62 @@ class MenuScene extends Phaser.Scene {
     const cx = this.scale.width / 2;
     this.backdrop = new LiveCyberBackdrop(this, true);
 
+    // Console Amber Gold & Lime Currency Pods (matches pic 1 stat pods)
     const hud = this.add.graphics();
-    hud.fillStyle(0x0f172a, 0.82).fillRoundedRect(12, 10, this.scale.width - 24, 34, 10);
-    hud.lineStyle(1, 0x38bdf8, 0.3).strokeRoundedRect(12, 10, this.scale.width - 24, 34, 10);
+    drawConsoleFrame(hud, 14, 10, 158, 42, 0xf59e0b, 16, 9);
+    drawConsoleFrame(hud, this.scale.width - 172, 10, 158, 42, 0x84cc16, 16, 9);
 
-    this.add.text(22, 19, `GOLD: ${save.gold}`, { fontFamily: 'monospace', fontSize: '13px', fontStyle: 'bold', color: '#facc15' });
-    this.add.text(this.scale.width - 22, 19, `DIA: ${save.diamonds}`, { fontFamily: 'monospace', fontSize: '13px', fontStyle: 'bold', color: '#38bdf8' }).setOrigin(1, 0);
+    this.add.text(93, 18, 'GOLD', {
+      fontFamily: 'monospace', fontSize: '9px', fontStyle: 'bold', color: '#fef08a', stroke: '#78350f', strokeThickness: 2
+    }).setOrigin(0.5);
+    this.add.text(93, 37, `${save.gold}`, {
+      fontFamily: 'monospace', fontSize: '13px', fontStyle: 'bold', color: '#ffffff'
+    }).setOrigin(0.5);
 
+    this.add.text(this.scale.width - 93, 18, 'DIAMONDS', {
+      fontFamily: 'monospace', fontSize: '9px', fontStyle: 'bold', color: '#ecfccb', stroke: '#365314', strokeThickness: 2
+    }).setOrigin(0.5);
+    this.add.text(this.scale.width - 93, 37, `${save.diamonds}`, {
+      fontFamily: 'monospace', fontSize: '13px', fontStyle: 'bold', color: '#ffffff'
+    }).setOrigin(0.5);
+
+    // Console Player Banner Pod
     const rank = getRankBadge(save.profile.mmr);
     const wr = getWinRate(save.profile.wins, save.profile.losses);
     const modeTag = save.profile.authMode === 'guest' ? 'GUEST' : rank.title;
     makeButton(
       this,
       cx,
-      68,
-      this.scale.width - 24,
-      34,
+      78,
+      this.scale.width - 28,
+      36,
       `${save.profile.username}  [${modeTag} • ${save.profile.mmr} MMR • ${wr} WR]`,
-      0x1e293b,
-      rank.color,
+      0xd97706,
+      '#ffffff',
       () => this.scene.start('ProfileScene'),
       '11px'
     );
 
-    this.titleDepth = this.add.text(cx + 4, 146, 'BLOCK\nPROTOCOL', {
-      fontFamily: 'monospace', fontSize: '38px', fontStyle: 'bold', color: '#0284c7', align: 'center'
+    // Console Arcade Bold Gold/Amber Title with White Rim
+    this.titleDepth = this.add.text(cx + 3, 150, 'BLOCK\nPROTOCOL', {
+      fontFamily: 'monospace', fontSize: '38px', fontStyle: 'bold', color: '#b45309', align: 'center'
     }).setOrigin(0.5);
 
-    this.titleFront = this.add.text(cx, 141, 'BLOCK\nPROTOCOL', {
-      fontFamily: 'monospace', fontSize: '38px', fontStyle: 'bold', color: '#00f0f0', align: 'center',
-      stroke: '#090d16', strokeThickness: 5
+    this.titleFront = this.add.text(cx, 146, 'BLOCK\nPROTOCOL', {
+      fontFamily: 'monospace', fontSize: '38px', fontStyle: 'bold', color: '#facc15', align: 'center',
+      stroke: '#ffffff', strokeThickness: 3
     }).setOrigin(0.5);
 
     this.tweens.add({
       targets: [this.titleFront, this.titleDepth],
-      y: '-=5',
-      duration: 1800,
+      y: '-=4',
+      duration: 1700,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.easeInOut'
     });
 
+    // Main Console Arcade Action Buttons
     makeButton(this, cx, 232, 276, 46, 'MULTIPLAYER ARENA (1v1)', 0x7c3aed, '#ffffff', () => {
       this.scene.start('LobbyScene');
     });
@@ -1131,30 +1172,30 @@ class MenuScene extends Phaser.Scene {
       this.scene.start('CampaignScene');
     });
 
-    makeButton(this, cx, 346, 276, 44, 'ENDLESS GRIND', 0x059669, '#ffffff', () => {
+    makeButton(this, cx, 346, 276, 44, 'ENDLESS GRIND', 0x65a30d, '#ffffff', () => {
       this.scene.start('GameScene', { mode: 'endless' });
     });
 
-    makeButton(this, cx - 70, 404, 134, 42, 'LEADERBOARD', 0xb45309, '#fef08a', () => {
+    makeButton(this, cx - 70, 404, 134, 42, 'LEADERBOARD', 0xd97706, '#ffffff', () => {
       this.scene.start('LeaderboardScene');
     }, '12px');
 
-    makeButton(this, cx + 70, 404, 134, 42, 'GLOBAL CHAT', 0x0284c7, '#e0f2fe', () => {
+    makeButton(this, cx + 70, 404, 134, 42, 'GLOBAL CHAT', 0x0284c7, '#ffffff', () => {
       this.scene.start('GlobalChatScene');
     }, '12px');
 
-    makeButton(this, cx - 70, 458, 134, 42, 'PROFILE/FRIENDS', 0x334155, '#ffffff', () => {
+    makeButton(this, cx - 70, 458, 134, 42, 'PROFILE/FRIENDS', 0x475569, '#ffffff', () => {
       this.scene.start('ProfileScene');
     }, '11px');
 
-    makeButton(this, cx + 70, 458, 134, 42, 'CUSTOM SHOP', 0xd97706, '#ffffff', () => {
+    makeButton(this, cx + 70, 458, 134, 42, 'CUSTOM SHOP', 0xea580c, '#ffffff', () => {
       this.scene.start('ShopScene');
     }, '12px');
 
     const accountBtnLabel = save.profile.authMode === 'guest'
       ? 'LINK GOOGLE / EMAIL ACCOUNT'
       : `SIGN OUT (${save.profile.authMode.toUpperCase()})`;
-    makeButton(this, cx, 514, 276, 40, accountBtnLabel, save.profile.authMode === 'guest' ? 0x1d4ed8 : 0x7f1d1d, '#ffffff', async () => {
+    makeButton(this, cx, 514, 276, 40, accountBtnLabel, save.profile.authMode === 'guest' ? 0x1d4ed8 : 0x991b1b, '#ffffff', async () => {
       if (save.profile.authMode === 'guest') {
         this.scene.start('LoginScene', { forceStay: true });
       } else {
@@ -1168,12 +1209,12 @@ class MenuScene extends Phaser.Scene {
       }
     }, '12px');
 
-    makeButton(this, cx - 64, 568, 146, 36, 'CONTROLS & PREFS', 0x1e293b, '#cbd5e1', () => {
+    makeButton(this, cx - 64, 568, 146, 36, 'CONTROLS & PREFS', 0x334155, '#fef08a', () => {
       this.scene.start('PrefsScene');
     }, '11px');
 
     const muteLabel = synth.muted ? 'AUDIO: OFF' : 'AUDIO: ON';
-    makeButton(this, cx + 76, 568, 122, 36, muteLabel, 0x1e293b, '#94a3b8', () => {
+    makeButton(this, cx + 76, 568, 122, 36, muteLabel, 0x334155, '#fef08a', () => {
       synth.muted = !synth.muted;
       this.scene.restart();
     }, '11px');
@@ -1185,7 +1226,7 @@ class MenuScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 3. MULTIPLAYER ARENA LOBBY
+// 3. MULTIPLAYER ARENA LOBBY (CONSOLE ARCADE STYLE)
 // ==========================================
 class LobbyScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
@@ -1205,16 +1246,18 @@ class LobbyScene extends Phaser.Scene {
     this.backdrop = new LiveCyberBackdrop(this, false);
     const cx = this.scale.width / 2;
 
-    this.add.text(cx, 32, '1v1 ARENA LOBBY', { fontFamily: 'monospace', fontSize: '21px', fontStyle: 'bold', color: '#c084fc' }).setOrigin(0.5);
+    this.add.text(cx, 30, '1v1 ARENA LOBBY', {
+      fontFamily: 'monospace', fontSize: '21px', fontStyle: 'bold', color: '#facc15', stroke: '#ffffff', strokeThickness: 2
+    }).setOrigin(0.5);
 
     const rank = getRankBadge(save.profile.mmr);
     const wr = getWinRate(save.profile.wins, save.profile.losses);
-    this.add.text(cx, 58, `${save.profile.username} • ${rank.title} (${save.profile.mmr} MMR • ${wr} WR)`, {
+    this.add.text(cx, 56, `${save.profile.username} • ${rank.title} (${save.profile.mmr} MMR • ${wr} WR)`, {
       fontFamily: 'monospace', fontSize: '11px', color: rank.color
     }).setOrigin(0.5);
 
     const queues: { id: PvpQueue; label: string; color: number }[] = [
-      { id: 'casual', label: 'CASUAL', color: 0x059669 },
+      { id: 'casual', label: 'CASUAL', color: 0x65a30d },
       { id: 'ranked', label: 'RANKED', color: 0x7c3aed },
       { id: 'arcade', label: 'ARCADE', color: 0xd97706 }
     ];
@@ -1222,41 +1265,48 @@ class LobbyScene extends Phaser.Scene {
     queues.forEach((q, idx) => {
       const bx = cx - 104 + idx * 104;
       const isSel = this.selectedQueue === q.id;
-      makeButton(this, bx, 102, 98, 40, q.label, isSel ? q.color : 0x1e293b, isSel ? '#ffffff' : '#94a3b8', () => {
+      makeButton(this, bx, 100, 98, 40, q.label, isSel ? q.color : 0x334155, isSel ? '#ffffff' : '#cbd5e1', () => {
         this.selectedQueue = q.id;
         this.scene.restart();
       }, '12px');
     });
 
+    // Console Pod around Room Code & Queue Info
+    const pod = this.add.graphics();
+    drawConsoleFrame(pod, 18, 130, this.scale.width - 36, 198, 0xf59e0b, 26, 12);
+
+    this.add.text(cx, 143, `${this.selectedQueue.toUpperCase()} ARENA ROOM`, {
+      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#ffffff', stroke: '#78350f', strokeThickness: 2
+    }).setOrigin(0.5);
+
     const descMap: Record<PvpQueue, string> = {
-      casual: 'CASUAL 1v1: Standard rules • Zero MMR risk • +50 Gold',
-      ranked: 'RANKED 1v1: MMR & Winrate Ladder • +25 MMR & +2 DIA',
-      arcade: 'ARCADE CHAOS: Random Mutator (Hyper Grav, Fog, Sudden Death!)'
+      casual: 'Standard rules • Zero MMR risk • +50 Gold',
+      ranked: 'MMR & Winrate Ladder • +25 MMR & +2 DIA',
+      arcade: 'Random Chaos Mutator (Hyper Grav, Fog, Sudden Death!)'
     };
-    this.queueDescTxt = this.add.text(cx, 142, descMap[this.selectedQueue], {
-      fontFamily: 'monospace', fontSize: '10px', color: '#cbd5e1', align: 'center', wordWrap: { width: 320 }
+    this.queueDescTxt = this.add.text(cx, 174, descMap[this.selectedQueue], {
+      fontFamily: 'monospace', fontSize: '10px', color: '#fef08a', align: 'center', wordWrap: { width: 300 }
     }).setOrigin(0.5);
 
-    this.add.text(cx, 184, '4-DIGIT ARENA CODE:', { fontFamily: 'monospace', fontSize: '12px', color: '#94a3b8' }).setOrigin(0.5);
-    const codeTxt = this.add.text(cx, 216, `[ ${this.roomCode} ]`, {
-      fontFamily: 'monospace', fontSize: '28px', fontStyle: 'bold', color: '#00f0f0'
+    const codeTxt = this.add.text(cx, 212, `[ ${this.roomCode} ]`, {
+      fontFamily: 'monospace', fontSize: '28px', fontStyle: 'bold', color: '#ffffff'
     }).setOrigin(0.5);
 
-    makeButton(this, cx, 260, 210, 34, 'GENERATE NEW CODE', 0x1e293b, '#e2e8f0', () => {
+    makeButton(this, cx, 256, 210, 32, 'GENERATE NEW CODE', 0x475569, '#fef08a', () => {
       this.roomCode = String(Math.floor(1000 + Math.random() * 9000));
       codeTxt.setText(`[ ${this.roomCode} ]`);
-    }, '12px');
+    }, '11px');
 
-    this.statusTxt = this.add.text(cx, 310, `Ready for ${this.selectedQueue.toUpperCase()} matchmaking`, {
-      fontFamily: 'monospace', fontSize: '12px', color: '#94a3b8', align: 'center'
+    this.statusTxt = this.add.text(cx, 304, `Ready for ${this.selectedQueue.toUpperCase()} matchmaking`, {
+      fontFamily: 'monospace', fontSize: '11px', color: '#84cc16', align: 'center'
     }).setOrigin(0.5);
 
-    const joinColor = this.selectedQueue === 'ranked' ? 0x7c3aed : this.selectedQueue === 'arcade' ? 0xd97706 : 0x059669;
-    makeButton(this, cx, 362, 268, 50, `FIND ${this.selectedQueue.toUpperCase()} MATCH`, joinColor, '#ffffff', () => {
+    const joinColor = this.selectedQueue === 'ranked' ? 0x7c3aed : this.selectedQueue === 'arcade' ? 0xd97706 : 0x65a30d;
+    makeButton(this, cx, 366, 276, 50, `FIND ${this.selectedQueue.toUpperCase()} MATCH`, joinColor, '#ffffff', () => {
       this.joinOnlineRoom();
     });
 
-    makeButton(this, cx, 428, 268, 46, `SOLO ${this.selectedQueue.toUpperCase()} vs AI BOT`, 0x0284c7, '#ffffff', () => {
+    makeButton(this, cx, 430, 276, 46, `SOLO ${this.selectedQueue.toUpperCase()} vs AI BOT`, 0x0284c7, '#ffffff', () => {
       this.cleanupChannel();
       const mutator = this.selectedQueue === 'arcade'
         ? ARCADE_MUTATORS[Math.floor(Math.random() * ARCADE_MUTATORS.length)].id
@@ -1272,17 +1322,17 @@ class LobbyScene extends Phaser.Scene {
       });
     }, '13px');
 
-    makeButton(this, cx - 70, 492, 130, 38, 'LEADERBOARD', 0x334155, '#facc15', () => {
+    makeButton(this, cx - 70, 492, 132, 38, 'LEADERBOARD', 0xd97706, '#ffffff', () => {
       this.cleanupChannel();
       this.scene.start('LeaderboardScene');
     }, '11px');
 
-    makeButton(this, cx + 70, 492, 130, 38, 'GLOBAL CHAT', 0x334155, '#38bdf8', () => {
+    makeButton(this, cx + 70, 492, 132, 38, 'GLOBAL CHAT', 0x0284c7, '#ffffff', () => {
       this.cleanupChannel();
       this.scene.start('GlobalChatScene');
     }, '11px');
 
-    makeButton(this, cx, 558, 180, 42, '< BACK TO MENU', 0x1e293b, '#ffffff', () => {
+    makeButton(this, cx, 558, 180, 42, '< BACK TO MENU', 0x991b1b, '#ffffff', () => {
       this.cleanupChannel();
       this.scene.start('MenuScene');
     });
@@ -1297,7 +1347,7 @@ class LobbyScene extends Phaser.Scene {
     this.matched = true;
     const save = loadSave();
     if (this.pingTimer) clearInterval(this.pingTimer);
-    this.statusTxt.setText(`MATCHED vs ${oppName} (${oppMmr} MMR)!`).setColor('#22c55e');
+    this.statusTxt.setText(`MATCHED vs ${oppName} (${oppMmr} MMR)!`).setColor('#84cc16');
     this.time.delayedCall(550, () => {
       this.scene.start('GameScene', {
         mode: 'multiplayer',
@@ -1392,7 +1442,7 @@ class LobbyScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 4. GLOBAL RANKED LEADERBOARD SCENE
+// 4. GLOBAL RANKED LEADERBOARD SCENE (CONSOLE ARCADE PODS)
 // ==========================================
 class LeaderboardScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
@@ -1405,8 +1455,10 @@ class LeaderboardScene extends Phaser.Scene {
     const cx = this.scale.width / 2;
     this.backdrop = new LiveCyberBackdrop(this, false);
 
-    this.add.text(cx, 32, 'GLOBAL MMR LEADERBOARD', { fontFamily: 'monospace', fontSize: '20px', fontStyle: 'bold', color: '#facc15' }).setOrigin(0.5);
-    this.statusTxt = this.add.text(cx, 58, 'Syncing live rankings...', { fontFamily: 'monospace', fontSize: '11px', color: '#38bdf8' }).setOrigin(0.5);
+    this.add.text(cx, 30, 'GLOBAL MMR LEADERBOARD', {
+      fontFamily: 'monospace', fontSize: '20px', fontStyle: 'bold', color: '#facc15', stroke: '#ffffff', strokeThickness: 2
+    }).setOrigin(0.5);
+    this.statusTxt = this.add.text(cx, 56, 'Syncing live rankings...', { fontFamily: 'monospace', fontSize: '11px', color: '#84cc16' }).setOrigin(0.5);
 
     const baseline = [
       { username: 'NEON_PHANTOM', mmr: 1840, wins: 42, losses: 14 },
@@ -1420,14 +1472,14 @@ class LeaderboardScene extends Phaser.Scene {
     this.renderRows(baseline, save.profile.username);
     this.fetchCloudLeaderboard(save.profile.username);
 
-    makeButton(this, cx, 635, 180, 42, '< BACK TO MENU', 0x334155, '#ffffff', () => {
+    makeButton(this, cx, 635, 180, 42, '< BACK TO MENU', 0x991b1b, '#ffffff', () => {
       this.scene.start('MenuScene');
     });
   }
 
   async fetchCloudLeaderboard(myName: string) {
     if (!sbClient) {
-      this.statusTxt.setText('SEASON 1 ARENA STANDINGS').setColor('#94a3b8');
+      this.statusTxt.setText('SEASON 1 ARENA STANDINGS').setColor('#fef08a');
       return;
     }
     try {
@@ -1443,13 +1495,13 @@ class LeaderboardScene extends Phaser.Scene {
           const save = loadSave();
           merged.push({ username: myName, mmr: save.profile.mmr, wins: save.profile.wins, losses: save.profile.losses });
         }
-        this.statusTxt.setText('LIVE CLOUD LEADERBOARD').setColor('#22c55e');
+        this.statusTxt.setText('LIVE CLOUD LEADERBOARD').setColor('#84cc16');
         this.renderRows(merged, myName);
       } else {
-        this.statusTxt.setText('SEASON 1 ARENA STANDINGS').setColor('#94a3b8');
+        this.statusTxt.setText('SEASON 1 ARENA STANDINGS').setColor('#fef08a');
       }
     } catch {
-      this.statusTxt.setText('SEASON 1 ARENA STANDINGS').setColor('#94a3b8');
+      this.statusTxt.setText('SEASON 1 ARENA STANDINGS').setColor('#fef08a');
     }
   }
 
@@ -1465,23 +1517,23 @@ class LeaderboardScene extends Phaser.Scene {
       const rank = getRankBadge(row.mmr);
       const wr = getWinRate(row.wins, row.losses);
 
+      const podColor = isMe ? 0x84cc16 : idx === 0 ? 0xf59e0b : 0xd97706;
       const card = this.add.graphics();
-      card.fillStyle(isMe ? 0x1e1b4b : 0x0f172a, 0.92).fillRoundedRect(cx - 162, y - 22, 324, 48, 8);
-      card.lineStyle(1.5, isMe ? 0x00f0f0 : 0x334155, 1).strokeRoundedRect(cx - 162, y - 22, 324, 48, 8);
+      drawConsoleFrame(card, cx - 164, y - 24, 328, 50, podColor, 0, 10);
 
-      this.add.text(cx - 150, y, `#${idx + 1}`, {
-        fontFamily: 'monospace', fontSize: '15px', fontStyle: 'bold', color: idx === 0 ? '#facc15' : '#94a3b8'
+      this.add.text(cx - 148, y + 1, `#${idx + 1}`, {
+        fontFamily: 'monospace', fontSize: '15px', fontStyle: 'bold', color: idx === 0 ? '#facc15' : '#fef08a'
       }).setOrigin(0, 0.5);
 
-      this.add.text(cx - 116, y - 8, `${row.username}${isMe ? ' (YOU)' : ''}`, {
-        fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: isMe ? '#00f0f0' : '#f8fafc'
+      this.add.text(cx - 114, y - 7, `${row.username}${isMe ? ' (YOU)' : ''}`, {
+        fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: isMe ? '#84cc16' : '#ffffff'
       }).setOrigin(0, 0.5);
 
-      this.add.text(cx - 116, y + 10, `${rank.title} • ${row.wins}W-${row.losses}L (${wr})`, {
+      this.add.text(cx - 114, y + 10, `${rank.title} • ${row.wins}W-${row.losses}L (${wr})`, {
         fontFamily: 'monospace', fontSize: '10px', color: rank.color
       }).setOrigin(0, 0.5);
 
-      this.add.text(cx + 150, y, `${row.mmr}\nMMR`, {
+      this.add.text(cx + 148, y + 1, `${row.mmr}\nMMR`, {
         fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: '#facc15', align: 'right'
       }).setOrigin(1, 0.5);
     });
@@ -1493,7 +1545,7 @@ class LeaderboardScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 5. REAL-TIME GLOBAL CHAT SCENE (IN-GAME MODAL INPUT)
+// 5. REAL-TIME GLOBAL CHAT SCENE (CONSOLE POD + MODAL)
 // ==========================================
 class GlobalChatScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
@@ -1509,15 +1561,17 @@ class GlobalChatScene extends Phaser.Scene {
     const cx = this.scale.width / 2;
     this.backdrop = new LiveCyberBackdrop(this, false);
 
-    this.add.text(cx, 30, 'GLOBAL ARENA CHAT', { fontFamily: 'monospace', fontSize: '20px', fontStyle: 'bold', color: '#38bdf8' }).setOrigin(0.5);
-
+    // Console Amber Header + Dark Chat Screen Pod
     const box = this.add.graphics();
-    box.fillStyle(0x090d16, 0.9).fillRoundedRect(16, 54, this.scale.width - 32, 390, 10);
-    box.lineStyle(1.5, 0x334155, 1).strokeRoundedRect(16, 54, this.scale.width - 32, 390, 10);
+    drawConsoleFrame(box, 14, 18, this.scale.width - 28, 432, 0xf59e0b, 32, 14);
+
+    this.add.text(cx, 34, 'GLOBAL ARENA CHAT', {
+      fontFamily: 'monospace', fontSize: '16px', fontStyle: 'bold', color: '#ffffff', stroke: '#78350f', strokeThickness: 3
+    }).setOrigin(0.5);
 
     for (let i = 0; i < 9; i++) {
-      const t = this.add.text(26, 68 + i * 41, '', {
-        fontFamily: 'monospace', fontSize: '11px', color: '#e2e8f0', wordWrap: { width: this.scale.width - 52 }
+      const t = this.add.text(26, 62 + i * 42, '', {
+        fontFamily: 'monospace', fontSize: '11px', color: '#ffffff', wordWrap: { width: this.scale.width - 52 }
       });
       this.chatTexts.push(t);
     }
@@ -1540,25 +1594,25 @@ class GlobalChatScene extends Phaser.Scene {
     const presets = ['1v1 Room 1024!', 'GG Everyone!', 'Ranked Queue?', 'LF Friends!'];
     presets.forEach((msg, i) => {
       const bx = cx - 82 + (i % 2) * 164;
-      const by = 472 + Math.floor(i / 2) * 40;
-      makeButton(this, bx, by, 156, 32, msg, 0x1e293b, '#cbd5e1', () => {
+      const by = 476 + Math.floor(i / 2) * 40;
+      makeButton(this, bx, by, 156, 32, msg, 0x334155, '#fef08a', () => {
         this.sendChatMessage(msg);
       }, '11px');
     });
 
-    makeButton(this, cx, 562, 268, 42, 'TYPE CUSTOM MESSAGE...', 0x0284c7, '#ffffff', () => {
+    makeButton(this, cx, 566, 268, 42, 'TYPE CUSTOM MESSAGE...', 0x65a30d, '#ffffff', () => {
       openInGameInputModal(this, {
         title: 'GLOBAL ARENA CHAT',
         subtitle: 'Broadcast a message to online players',
         placeholder: 'Type message (max 60 chars)...',
         maxLength: 60,
-        accentColor: 0x38bdf8,
+        accentColor: 0xf59e0b,
         confirmLabel: 'SEND',
         onConfirm: (typed) => this.sendChatMessage(typed)
       });
     }, '12px');
 
-    makeButton(this, cx, 624, 180, 40, '< BACK TO MENU', 0x334155, '#ffffff', () => {
+    makeButton(this, cx, 626, 180, 40, '< BACK TO MENU', 0x991b1b, '#ffffff', () => {
       if (this.channel && sbClient) sbClient.removeChannel(this.channel);
       this.scene.start('MenuScene');
     });
@@ -1587,7 +1641,7 @@ class GlobalChatScene extends Phaser.Scene {
         return;
       }
       const rank = getRankBadge(m.mmr);
-      txtObj.setText(`[${rank.title[0]}] ${m.sender}: ${m.text}`).setColor(m.sender === 'SYSTEM' ? '#facc15' : '#e2e8f0');
+      txtObj.setText(`[${rank.title[0]}] ${m.sender}: ${m.text}`).setColor(m.sender === 'SYSTEM' ? '#facc15' : '#ffffff');
     });
   }
 
@@ -1597,7 +1651,7 @@ class GlobalChatScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 6. PROFILE STATS, CUSTOMIZATION & FRIENDS LIST (IN-GAME MODAL INPUTS)
+// 6. PROFILE STATS, CUSTOMIZATION & FRIENDS LIST (CONSOLE PODS)
 // ==========================================
 class ProfileScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
@@ -1610,34 +1664,43 @@ class ProfileScene extends Phaser.Scene {
     const cx = this.scale.width / 2;
     this.backdrop = new LiveCyberBackdrop(this, false);
 
-    this.add.text(cx, 28, 'PLAYER PROFILE & FRIENDS', { fontFamily: 'monospace', fontSize: '19px', fontStyle: 'bold', color: '#00f0f0' }).setOrigin(0.5);
-
+    // Console Amber Pod for Player Card
     const card = this.add.graphics();
-    card.fillStyle(0x0f172a, 0.94).fillRoundedRect(16, 48, this.scale.width - 32, 222, 12);
-    card.lineStyle(2, Phaser.Display.Color.HexStringToColor(p.avatarColor).color, 1).strokeRoundedRect(16, 48, this.scale.width - 32, 222, 12);
+    drawConsoleFrame(card, 14, 16, this.scale.width - 28, 256, 0xf59e0b, 28, 14);
 
-    draw3DCell(card, 32, 66, 44, Phaser.Display.Color.HexStringToColor(p.avatarColor).color, 1);
+    this.add.text(cx, 30, 'PLAYER PROFILE & FRIENDS', {
+      fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#ffffff', stroke: '#78350f', strokeThickness: 3
+    }).setOrigin(0.5);
+
+    // Red/Amber Chibi Mascot Avatar Box matching pic 1
+    const avCol = Phaser.Display.Color.HexStringToColor(p.avatarColor).color;
+    card.fillStyle(0xf59e0b, 1).fillRoundedRect(26, 54, 52, 56, 10);
+    card.fillStyle(0xdc2626, 1).fillRoundedRect(30, 58, 44, 48, 7);
+    card.lineStyle(2, 0xfef08a, 0.9).strokeRoundedRect(26, 54, 52, 56, 10);
+    card.fillStyle(avCol, 1).fillRoundedRect(42, 78, 20, 18, 6);
+    card.fillStyle(0xfde68a, 1).fillCircle(52, 70, 12);
+    card.fillStyle(0x451a03, 1).fillRoundedRect(40, 57, 24, 7, 3);
 
     const rank = getRankBadge(p.mmr);
     const wr = getWinRate(p.wins, p.losses);
     const subAcct = p.authMode === 'guest' ? '[GUEST ACCOUNT]' : `[${p.authMode.toUpperCase()}] ${p.email}`;
-    this.add.text(90, 62, p.username, { fontFamily: 'monospace', fontSize: '17px', fontStyle: 'bold', color: '#ffffff' });
-    this.add.text(90, 84, `${rank.title} TIER  •  ${p.mmr} MMR`, { fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: rank.color });
-    this.add.text(90, 102, subAcct, { fontFamily: 'monospace', fontSize: '9px', color: '#38bdf8' });
-    this.add.text(90, 116, `"${p.bio}"`, { fontFamily: 'monospace', fontSize: '10px', color: '#94a3b8' });
+    this.add.text(90, 54, p.username, { fontFamily: 'monospace', fontSize: '17px', fontStyle: 'bold', color: '#ffffff' });
+    this.add.text(90, 76, `${rank.title} TIER  •  ${p.mmr} MMR`, { fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: rank.color });
+    this.add.text(90, 94, subAcct, { fontFamily: 'monospace', fontSize: '9px', color: '#fef08a' });
+    this.add.text(90, 108, `"${p.bio}"`, { fontFamily: 'monospace', fontSize: '10px', color: '#cbd5e1' });
 
-    this.add.text(32, 142, `RECORD: ${p.wins}W - ${p.losses}L (${wr} WINRATE)\nPEAK MMR: ${p.peakMmr}   |   LINES: ${p.totalLines}`, {
-      fontFamily: 'monospace', fontSize: '11px', color: '#e2e8f0', lineSpacing: 5
+    this.add.text(30, 134, `RECORD: ${p.wins}W - ${p.losses}L (${wr} WINRATE)\nPEAK MMR: ${p.peakMmr}   |   LINES: ${p.totalLines}`, {
+      fontFamily: 'monospace', fontSize: '11px', color: '#ffffff', lineSpacing: 5
     });
 
-    makeButton(this, cx - 76, 198, 144, 30, 'EDIT DISPLAY NAME', 0x2563eb, '#ffffff', () => {
+    makeButton(this, cx - 76, 194, 144, 30, 'EDIT DISPLAY NAME', 0x2563eb, '#ffffff', () => {
       openInGameInputModal(this, {
         title: 'EDIT DISPLAY NAME',
         subtitle: 'Max 14 characters (letters, numbers, _)',
         placeholder: 'NEW DISPLAY NAME',
         initialValue: p.username,
         maxLength: 14,
-        accentColor: 0x3b82f6,
+        accentColor: 0xf59e0b,
         confirmLabel: 'SAVE',
         onConfirm: (nextName) => {
           const clean = nextName.replace(/[^a-zA-Z0-9_]/g, '').toUpperCase().substring(0, 14);
@@ -1650,7 +1713,7 @@ class ProfileScene extends Phaser.Scene {
       });
     }, '10px');
 
-    makeButton(this, cx + 76, 198, 144, 30, 'CYCLE AVATAR COLOR', 0x1e293b, '#38bdf8', () => {
+    makeButton(this, cx + 76, 194, 144, 30, 'CYCLE AVATAR COLOR', 0xd97706, '#ffffff', () => {
       const colors = ['#00f0f0', '#facc15', '#f43f5e', '#a855f7', '#22c55e', '#f97316'];
       const next = colors[(colors.indexOf(p.avatarColor) + 1) % colors.length];
       save.profile.avatarColor = next;
@@ -1658,14 +1721,14 @@ class ProfileScene extends Phaser.Scene {
       this.scene.restart();
     }, '10px');
 
-    makeButton(this, cx, 238, 296, 30, 'EDIT PROFILE BIO TAGLINE', 0x1e293b, '#e2e8f0', () => {
+    makeButton(this, cx, 234, 296, 30, 'EDIT PROFILE BIO TAGLINE', 0x334155, '#fef08a', () => {
       openInGameInputModal(this, {
         title: 'EDIT PROFILE BIO',
         subtitle: 'Custom status tagline (max 32 chars)',
         placeholder: 'Enter tagline...',
         initialValue: p.bio,
         maxLength: 32,
-        accentColor: 0x00f0f0,
+        accentColor: 0x84cc16,
         confirmLabel: 'SAVE',
         onConfirm: (bio) => {
           save.profile.bio = bio.substring(0, 32);
@@ -1675,14 +1738,21 @@ class ProfileScene extends Phaser.Scene {
       });
     }, '10px');
 
-    this.add.text(22, 290, `FRIENDS LIST (${save.friends.length})`, { fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#facc15' });
-    makeButton(this, this.scale.width - 78, 298, 124, 30, '+ ADD BY NAME', 0x059669, '#ffffff', () => {
+    // Lime Console Pod for Friends List
+    const friendBox = this.add.graphics();
+    drawConsoleFrame(friendBox, 14, 286, this.scale.width - 28, 292, 0x84cc16, 34, 14);
+
+    this.add.text(28, 303, `FRIENDS LIST (${save.friends.length})`, {
+      fontFamily: 'monospace', fontSize: '13px', fontStyle: 'bold', color: '#ffffff', stroke: '#365314', strokeThickness: 3
+    }).setOrigin(0, 0.5);
+
+    makeButton(this, this.scale.width - 84, 303, 120, 26, '+ ADD BY NAME', 0x15803d, '#ffffff', () => {
       openInGameInputModal(this, {
         title: 'ADD ARENA FRIEND',
         subtitle: 'Enter rival player username (max 14 chars)',
         placeholder: 'E.G. TETRA_KING',
         maxLength: 14,
-        accentColor: 0x22c55e,
+        accentColor: 0x84cc16,
         confirmLabel: 'ADD',
         onConfirm: (fname) => {
           const clean = fname.replace(/[^a-zA-Z0-9_]/g, '').toUpperCase().substring(0, 14);
@@ -1696,19 +1766,19 @@ class ProfileScene extends Phaser.Scene {
     }, '10px');
 
     if (save.friends.length === 0) {
-      this.add.text(cx, 385, 'No friends added yet.\nAdd rivals after 1v1 duels or tap + ADD BY NAME!', {
-        fontFamily: 'monospace', fontSize: '11px', color: '#64748b', align: 'center', lineSpacing: 5
+      this.add.text(cx, 440, 'No friends added yet.\nAdd rivals after 1v1 duels or tap + ADD BY NAME!', {
+        fontFamily: 'monospace', fontSize: '11px', color: '#94a3b8', align: 'center', lineSpacing: 5
       }).setOrigin(0.5);
     } else {
       save.friends.slice(0, 5).forEach((fr, idx) => {
-        const fy = 342 + idx * 46;
+        const fy = 352 + idx * 44;
         const fCard = this.add.graphics();
-        fCard.fillStyle(0x1e293b, 0.85).fillRoundedRect(18, fy - 16, this.scale.width - 36, 36, 8);
-        this.add.text(30, fy, `${fr.name}  •  ${getRankBadge(fr.mmr).title}`, {
-          fontFamily: 'monospace', fontSize: '12px', color: '#f8fafc'
+        fCard.fillStyle(0x1e293b, 0.9).fillRoundedRect(24, fy - 16, this.scale.width - 48, 34, 8);
+        this.add.text(34, fy, `${fr.name}  •  ${getRankBadge(fr.mmr).title}`, {
+          fontFamily: 'monospace', fontSize: '12px', color: '#ffffff'
         }).setOrigin(0, 0.5);
 
-        makeButton(this, this.scale.width - 54, fy, 56, 24, 'REMOVE', 0x991b1b, '#fecaca', () => {
+        makeButton(this, this.scale.width - 60, fy, 56, 24, 'REMOVE', 0x991b1b, '#fecaca', () => {
           save.friends = save.friends.filter(x => x.name !== fr.name);
           writeSave(save);
           this.scene.restart();
@@ -1716,7 +1786,7 @@ class ProfileScene extends Phaser.Scene {
       });
     }
 
-    makeButton(this, cx, 625, 180, 42, '< BACK TO MENU', 0x334155, '#ffffff', () => {
+    makeButton(this, cx, 625, 180, 42, '< BACK TO MENU', 0x991b1b, '#ffffff', () => {
       this.scene.start('MenuScene');
     });
   }
@@ -1727,7 +1797,7 @@ class ProfileScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 7. CAMPAIGN STAGE SELECT SCENE
+// 7. CAMPAIGN STAGE SELECT SCENE (CONSOLE PODS)
 // ==========================================
 class CampaignScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
@@ -1738,21 +1808,26 @@ class CampaignScene extends Phaser.Scene {
     const cx = this.scale.width / 2;
     this.backdrop = new LiveCyberBackdrop(this, false);
 
-    this.add.text(cx, 35, 'CAMPAIGN STAGES', { fontFamily: 'monospace', fontSize: '22px', fontStyle: 'bold', color: '#00f0f0' }).setOrigin(0.5);
+    this.add.text(cx, 32, 'CAMPAIGN STAGES', {
+      fontFamily: 'monospace', fontSize: '22px', fontStyle: 'bold', color: '#facc15', stroke: '#ffffff', strokeThickness: 2
+    }).setOrigin(0.5);
 
     STAGES.forEach((st, idx) => {
-      const y = 95 + idx * 82;
+      const y = 94 + idx * 82;
       const earned = save.stars[st.id] || 0;
       const starStr = '★'.repeat(earned) + '☆'.repeat(3 - earned);
       const unlocked = st.id === 1 || (save.stars[st.id - 1] || 0) >= 1;
 
-      const label = unlocked ? `${st.name}  [${starStr}]\nGoal: ${st.goalLines} Lines | 3★ < ${st.star3Sec}s` : `LOCKED - Clear Stage ${st.id - 1}`;
-      makeButton(this, cx, y, 310, 66, label, unlocked ? 0x1e293b : 0x0f172a, unlocked ? '#f8fafc' : '#475569', () => {
+      const label = unlocked
+        ? `${st.name}  [${starStr}]\nGoal: ${st.goalLines} Lines | 3★ < ${st.star3Sec}s`
+        : `LOCKED - Clear Stage ${st.id - 1}`;
+      const btnBg = unlocked ? (earned === 3 ? 0x65a30d : 0xd97706) : 0x1e293b;
+      makeButton(this, cx, y, 316, 66, label, btnBg, unlocked ? '#ffffff' : '#64748b', () => {
         if (unlocked) this.scene.start('GameScene', { mode: 'campaign', stage: st });
       });
     });
 
-    makeButton(this, cx, 635, 180, 44, '< BACK TO MENU', 0x334155, '#ffffff', () => {
+    makeButton(this, cx, 635, 180, 44, '< BACK TO MENU', 0x991b1b, '#ffffff', () => {
       this.scene.start('MenuScene');
     });
   }
@@ -1763,7 +1838,7 @@ class CampaignScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 8. DUAL-CURRENCY CUSTOMIZATION SHOP
+// 8. DUAL-CURRENCY CUSTOMIZATION SHOP (CONSOLE PODS)
 // ==========================================
 class ShopScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
@@ -1774,8 +1849,12 @@ class ShopScene extends Phaser.Scene {
     const cx = this.scale.width / 2;
     this.backdrop = new LiveCyberBackdrop(this, false);
 
-    this.add.text(cx, 26, 'CUSTOMIZATION SHOP', { fontFamily: 'monospace', fontSize: '20px', fontStyle: 'bold', color: '#facc15' }).setOrigin(0.5);
-    this.add.text(cx, 52, `GOLD: ${save.gold}   |   DIAMONDS: ${save.diamonds}`, { fontFamily: 'monospace', fontSize: '13px', color: '#e2e8f0' }).setOrigin(0.5);
+    this.add.text(cx, 26, 'CUSTOMIZATION SHOP', {
+      fontFamily: 'monospace', fontSize: '20px', fontStyle: 'bold', color: '#facc15', stroke: '#ffffff', strokeThickness: 2
+    }).setOrigin(0.5);
+    this.add.text(cx, 52, `GOLD: ${save.gold}   |   DIAMONDS: ${save.diamonds}`, {
+      fontFamily: 'monospace', fontSize: '13px', fontStyle: 'bold', color: '#fef08a'
+    }).setOrigin(0.5);
 
     SHOP_ITEMS.forEach((item, idx) => {
       const y = 92 + idx * 54;
@@ -1783,16 +1862,16 @@ class ShopScene extends Phaser.Scene {
       const isEquipped = save.equipped[item.category] === item.id;
 
       let status = '';
-      let btnColor = 0x1e293b;
+      let btnColor = 0x334155;
       if (isEquipped) {
         status = 'EQUIPPED';
-        btnColor = 0x059669;
+        btnColor = 0x65a30d;
       } else if (isUnlocked) {
         status = 'EQUIP';
         btnColor = 0x2563eb;
       } else {
         status = `${item.price} ${item.currency === 'gold' ? 'GOLD' : 'DIA'}`;
-        btnColor = item.currency === 'gold' ? 0xb45309 : 0x0284c7;
+        btnColor = item.currency === 'gold' ? 0xd97706 : 0x0284c7;
       }
 
       const tag = item.category.toUpperCase();
@@ -1817,14 +1896,14 @@ class ShopScene extends Phaser.Scene {
       });
     });
 
-    makeButton(this, cx, 592, 280, 34, '+500 GOLD / +25 DIA (TEST)', 0x4c1d95, '#e9d5ff', () => {
+    makeButton(this, cx, 592, 280, 34, '+500 GOLD / +25 DIA (TEST)', 0x7c3aed, '#ffffff', () => {
       save.gold += 500;
       save.diamonds += 25;
       writeSave(save);
       this.scene.restart();
     });
 
-    makeButton(this, cx, 645, 180, 42, '< BACK TO MENU', 0x334155, '#ffffff', () => {
+    makeButton(this, cx, 645, 180, 42, '< BACK TO MENU', 0x991b1b, '#ffffff', () => {
       this.scene.start('MenuScene');
     });
   }
@@ -1835,7 +1914,7 @@ class ShopScene extends Phaser.Scene {
 }
 
 // ==========================================
-// 9. PREFERENCES & CONTROLS SCENE
+// 9. PREFERENCES & CONTROLS SCENE (CONSOLE PODS)
 // ==========================================
 class PrefsScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
@@ -1846,32 +1925,42 @@ class PrefsScene extends Phaser.Scene {
     const cx = this.scale.width / 2;
     this.backdrop = new LiveCyberBackdrop(this, false);
 
-    this.add.text(cx, 45, 'PLAYER PREFERENCES', { fontFamily: 'monospace', fontSize: '20px', fontStyle: 'bold', color: '#00f0f0' }).setOrigin(0.5);
+    this.add.text(cx, 38, 'PLAYER PREFERENCES', {
+      fontFamily: 'monospace', fontSize: '20px', fontStyle: 'bold', color: '#facc15', stroke: '#ffffff', strokeThickness: 2
+    }).setOrigin(0.5);
 
-    makeButton(this, cx, 130, 280, 48, `GHOST PIECE: ${save.prefs.ghost ? 'ON' : 'OFF'}`, 0x1e293b, '#ffffff', () => {
+    makeButton(this, cx, 102, 296, 46, `GHOST PIECE: ${save.prefs.ghost ? 'ON' : 'OFF'}`, save.prefs.ghost ? 0x65a30d : 0x334155, '#ffffff', () => {
       save.prefs.ghost = !save.prefs.ghost;
       writeSave(save);
       this.scene.restart();
     });
 
-    makeButton(this, cx, 194, 280, 48, `BOARD GRID LINES: ${save.prefs.grid ? 'ON' : 'OFF'}`, 0x1e293b, '#ffffff', () => {
+    makeButton(this, cx, 160, 296, 46, `BOARD GRID CROSSHAIRS: ${save.prefs.grid ? 'ON' : 'OFF'}`, save.prefs.grid ? 0x65a30d : 0x334155, '#ffffff', () => {
       save.prefs.grid = !save.prefs.grid;
       writeSave(save);
       this.scene.restart();
     });
 
     const sensLabel = save.prefs.sensitivity <= 0.75 ? 'HIGH (FAST)' : save.prefs.sensitivity >= 1.05 ? 'LOW (PRECISE)' : 'NORMAL';
-    makeButton(this, cx, 258, 280, 48, `HORIZONTAL SENS: ${sensLabel}`, 0x1e293b, '#ffffff', () => {
+    makeButton(this, cx, 218, 296, 46, `HORIZONTAL SENS: ${sensLabel}`, 0xd97706, '#ffffff', () => {
       save.prefs.sensitivity = save.prefs.sensitivity === 0.9 ? 0.72 : save.prefs.sensitivity === 0.72 ? 1.1 : 0.9;
       writeSave(save);
       this.scene.restart();
     });
 
-    this.add.text(cx, 395, 'CALIBRATED TOUCH CONTROLS:\n• Tap Anywhere: Rotate Piece\n• [ HOLD ] Button: Swap Hold Piece\n• Drag Left/Right: Axis-Locked Move\n• Steady Drag Down: Controlled Soft Drop\n• Fast Flick Down: Straight Hard Drop\n• 1.0s Floor Delay: Slide & Spin to Tuck!', {
-      fontFamily: 'monospace', fontSize: '12px', color: '#cbd5e1', lineSpacing: 6
+    // Console Pod for Touch Controls Guide
+    const guidePod = this.add.graphics();
+    drawConsoleFrame(guidePod, 18, 266, this.scale.width - 36, 250, 0xf59e0b, 30, 14);
+
+    this.add.text(cx, 281, 'CALIBRATED TOUCH CONTROLS', {
+      fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: '#ffffff', stroke: '#78350f', strokeThickness: 2
     }).setOrigin(0.5);
 
-    makeButton(this, cx, 565, 180, 44, '< BACK TO MENU', 0x334155, '#ffffff', () => {
+    this.add.text(cx, 402, '• Tap Anywhere: Rotate Piece\n• Top [ HOLD ] Pod: Swap Hold Piece\n• Drag Left/Right: Axis-Locked Move\n• Steady Drag Down: Soft Drop\n• Fast Flick Down: Hard Drop\n• 1.0s Floor Delay: Slide & Spin!', {
+      fontFamily: 'monospace', fontSize: '11px', color: '#fef08a', lineSpacing: 7
+    }).setOrigin(0.5);
+
+    makeButton(this, cx, 576, 180, 44, '< BACK TO MENU', 0x991b1b, '#ffffff', () => {
       this.scene.start('MenuScene');
     });
   }
@@ -1941,7 +2030,6 @@ class GameScene extends Phaser.Scene {
   invertTimer = 0;
   nextIsOmniDot = false;
 
-  // Ambient space background & juice states
   bgGfx!: any;
   starsBg: { x: number; y: number; r: number; speed: number; alpha: number; color: number }[] = [];
   flashingRows: number[] = [];
@@ -1955,7 +2043,6 @@ class GameScene extends Phaser.Scene {
   subBannerText!: any;
   holdBtnTxt!: any;
 
-  // Console Pod Value Texts
   valAllClear!: any;
   valLines!: any;
   valLevel!: any;
@@ -1981,7 +2068,6 @@ class GameScene extends Phaser.Scene {
   create() {
     this.save = loadSave();
     this.board = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
-    // Centered 230x460 playfield flanked by console arcade pods
     this.offsetX = Math.round((this.scale.width - COLS * CELL) / 2);
     this.offsetY = 122;
 
@@ -2025,7 +2111,6 @@ class GameScene extends Phaser.Scene {
       gfx.generateTexture('spark', 8, 8);
     }
 
-    // Cosmic Starfield Backdrop matching reference pic 3
     this.bgGfx = this.add.graphics().setDepth(-10);
     this.starsBg = [];
     const starColors = [0xffffff, 0x38bdf8, 0xfacc15, 0xa855f7];
@@ -2043,7 +2128,6 @@ class GameScene extends Phaser.Scene {
     this.uiGfx = this.add.graphics().setDepth(1);
     this.boardGfx = this.add.graphics().setDepth(2);
 
-    // Top-Left Exit Pill & Status Pill
     const exitBtn = makeButton(this, 42, 24, 68, 26, '< EXIT', 0x991b1b, '#fecaca', () => {
       this.leaveMultiplayer();
       this.scene.start('MenuScene');
@@ -2056,7 +2140,6 @@ class GameScene extends Phaser.Scene {
       fontFamily: 'monospace', fontSize: '10px', fontStyle: 'bold', color: '#facc15'
     }).setOrigin(1, 0.5).setDepth(5);
 
-    // Console Top Headers ("HOLD" & "NEXT")
     const holdBoxX = this.offsetX + 4;
     const nextBoxX = this.offsetX + 106;
     this.add.text(holdBoxX + 46, 52, 'HOLD', {
@@ -2067,7 +2150,6 @@ class GameScene extends Phaser.Scene {
       fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: '#f43f5e', stroke: '#ffffff', strokeThickness: 2
     }).setOrigin(0.5).setDepth(5);
 
-    // Interactive Hold Zone directly over the top-left HOLD pod
     const holdZone = this.add.zone(holdBoxX + 46, 82, 92, 62).setInteractive({ useHandCursor: true }).setDepth(8);
     holdZone.on('pointerdown', (_p: any, _lx: number, _ly: number, ev: any) => {
       if (ev && ev.stopPropagation) ev.stopPropagation();
@@ -2077,7 +2159,6 @@ class GameScene extends Phaser.Scene {
       fontFamily: 'monospace', fontSize: '8px', fontStyle: 'bold', color: '#fef08a'
     }).setOrigin(0.5).setDepth(5);
 
-    // Left Console Stat Pods (ALL CLEAR, LINES, LEVEL)
     const podFontLabel = { fontFamily: 'monospace', fontSize: '9px', fontStyle: 'bold', color: '#fef08a', stroke: '#78350f', strokeThickness: 2 };
     const podFontVal = { fontFamily: 'monospace', fontSize: '13px', fontStyle: 'bold', color: '#ffffff' };
 
@@ -2091,7 +2172,6 @@ class GameScene extends Phaser.Scene {
     this.add.text(leftPodX, 520, 'LEVEL', podFontLabel).setOrigin(0.5).setDepth(5);
     this.valLevel = this.add.text(leftPodX, 539, '1', podFontVal).setOrigin(0.5).setDepth(5);
 
-    // Right Console Stat Pods (TIME, SCORE, HI-SCORE / OPP)
     const rightPodX = this.scale.width - 32;
     this.add.text(rightPodX, 412, 'TIME', podFontLabel).setOrigin(0.5).setDepth(5);
     this.valTime = this.add.text(rightPodX, 431, '00:00', { ...podFontVal, fontSize: '11px' }).setOrigin(0.5).setDepth(5);
@@ -2103,7 +2183,6 @@ class GameScene extends Phaser.Scene {
     this.add.text(rightPodX, 520, thirdRightLabel, podFontLabel).setOrigin(0.5).setDepth(5);
     this.valBest = this.add.text(rightPodX, 539, this.mode === 'multiplayer' ? (this.isBot ? '100%' : 'LIVE') : `${this.save.profile.hiScore}`, { ...podFontVal, fontSize: '11px' }).setOrigin(0.5).setDepth(5);
 
-    // Center Arcade Callout Banners ("BACK-TO-BACK", "QUAD CLEAR!", etc.)
     this.subBannerText = this.add.text(this.scale.width / 2, this.offsetY + 215, '', {
       fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#fde047', align: 'center',
       stroke: '#7f1d1d', strokeThickness: 4
@@ -2146,7 +2225,6 @@ class GameScene extends Phaser.Scene {
         .subscribe();
     }
 
-    // Fill 5-piece Next Queue (1 main NEXT + 4 vertical preview queue)
     this.nextQueue = [];
     for (let i = 0; i < 5; i++) {
       this.nextQueue.push(this.drawFromBag());
@@ -2200,10 +2278,10 @@ class GameScene extends Phaser.Scene {
       fontSize: '14px',
       fontStyle: 'bold',
       color,
-      backgroundColor: '#0f172a',
+      backgroundColor: '#090d16',
       padding: { x: 12, y: 6 },
-      stroke: '#ffffff',
-      strokeThickness: 1
+      stroke: '#f59e0b',
+      strokeThickness: 2
     }).setOrigin(0.5).setDepth(50).setScale(0.7);
 
     this.tweens.add({
@@ -2229,7 +2307,7 @@ class GameScene extends Phaser.Scene {
   checkRematchStart() {
     if (this.myRematchReady && this.oppRematchReady) {
       if (this.rematchStatusTxt) {
-        this.rematchStatusTxt.setText('BOTH READY! STARTING ROUND...').setColor('#22c55e');
+        this.rematchStatusTxt.setText('BOTH READY! STARTING ROUND...').setColor('#84cc16');
       }
       const nextMutator = this.pvpQueue === 'arcade'
         ? ARCADE_MUTATORS[Math.floor(Math.random() * ARCADE_MUTATORS.length)].id
@@ -2318,51 +2396,59 @@ class GameScene extends Phaser.Scene {
     }
 
     const dim = this.add.graphics().setDepth(25);
-    dim.fillStyle(0x05070a, 0.84).fillRect(0, 0, this.scale.width, this.scale.height);
+    dim.fillStyle(0x050814, 0.86).fillRect(0, 0, this.scale.width, this.scale.height);
 
-    const cardW = 326;
-    const cardH = 436;
+    const cardW = 328;
+    const cardH = 442;
     const card = this.add.graphics().setDepth(26);
-    card.fillStyle(0x0f172a, 0.98).fillRoundedRect(cx - cardW / 2, cy - cardH / 2 + 10, cardW, cardH, 16);
-    card.lineStyle(3, didWin ? 0xfacc15 : 0xf43f5e, 1).strokeRoundedRect(cx - cardW / 2, cy - cardH / 2 + 10, cardW, cardH, 16);
+    drawConsoleFrame(card, cx - cardW / 2, cy - cardH / 2 + 10, cardW, cardH, didWin ? 0xf59e0b : 0xdc2626, 30, 16);
 
-    const titleTxt = this.add.text(cx, cy - 168, didWin ? 'YOU WIN!' : 'YOU LOSE', {
+    this.add.text(cx, cy - cardH / 2 + 25, 'MATCH RESULTS', {
       fontFamily: 'monospace',
-      fontSize: '42px',
+      fontSize: '12px',
+      fontStyle: 'bold',
+      color: '#ffffff',
+      stroke: '#090d16',
+      strokeThickness: 2
+    }).setOrigin(0.5).setDepth(30);
+
+    const titleTxt = this.add.text(cx, cy - 156, didWin ? 'YOU WIN!' : 'YOU LOSE', {
+      fontFamily: 'monospace',
+      fontSize: '40px',
       fontStyle: 'bold',
       color: didWin ? '#facc15' : '#f43f5e',
-      stroke: '#000000',
-      strokeThickness: 6
+      stroke: '#ffffff',
+      strokeThickness: 3
     }).setOrigin(0.5).setDepth(30).setScale(0.2);
 
     this.tweens.add({ targets: titleTxt, scale: 1, duration: 420, ease: 'Back.easeOut' });
 
     const subStr = `${this.pvpQueue.toUpperCase()} vs ${this.opponentId}\n${rewardLine}`;
-    this.add.text(cx, cy - 110, subStr, {
+    this.add.text(cx, cy - 102, subStr, {
       fontFamily: 'monospace',
       fontSize: '11px',
       fontStyle: 'bold',
-      color: didWin ? '#22c55e' : '#fca5a5',
+      color: didWin ? '#84cc16' : '#fca5a5',
       align: 'center',
       lineSpacing: 5
     }).setOrigin(0.5).setDepth(30);
 
-    this.add.text(cx, cy - 70, `LINES: ${this.linesCleared}  |  SCORE: ${this.score}`, {
+    this.add.text(cx, cy - 64, `LINES: ${this.linesCleared}  |  SCORE: ${this.score}`, {
       fontFamily: 'monospace',
       fontSize: '11px',
-      color: '#94a3b8'
+      color: '#fef08a'
     }).setOrigin(0.5).setDepth(30);
 
-    this.add.text(cx, cy - 44, 'SEND QUICK MESSAGE:', {
+    this.add.text(cx, cy - 40, 'SEND QUICK MESSAGE:', {
       fontFamily: 'monospace',
       fontSize: '10px',
-      color: '#64748b'
+      color: '#94a3b8'
     }).setOrigin(0.5).setDepth(30);
 
     const emotes = ['GG!', 'TOO EZ!', 'CLOSE!', 'AGAIN!'];
     emotes.forEach((msg, idx) => {
       const ex = cx - 114 + idx * 76;
-      const btn = makeButton(this, ex, cy - 18, 70, 30, msg, 0x1e293b, '#e2e8f0', () => {
+      const btn = makeButton(this, ex, cy - 14, 70, 30, msg, 0x334155, '#fef08a', () => {
         this.showFloatingEmote(`YOU: "${msg}"`, '#facc15');
         if (this.channel && !this.isBot) {
           this.channel.send({
@@ -2377,14 +2463,14 @@ class GameScene extends Phaser.Scene {
       btn.zone.setDepth(32);
     });
 
-    this.rematchStatusTxt = this.add.text(cx, cy + 18, 'READY FOR ANOTHER ROUND?', {
+    this.rematchStatusTxt = this.add.text(cx, cy + 20, 'READY FOR ANOTHER ROUND?', {
       fontFamily: 'monospace',
       fontSize: '11px',
       fontStyle: 'bold',
-      color: '#94a3b8'
+      color: '#fef08a'
     }).setOrigin(0.5).setDepth(30);
 
-    const rematchBtn = makeButton(this, cx, cy + 54, 260, 44, 'REMATCH', 0x7c3aed, '#ffffff', () => {
+    const rematchBtn = makeButton(this, cx, cy + 56, 260, 44, 'REMATCH', 0x7c3aed, '#ffffff', () => {
       if (this.myRematchReady) return;
       this.myRematchReady = true;
       rematchBtn.txt.setText('REMATCH SENT ✓');
@@ -2409,18 +2495,18 @@ class GameScene extends Phaser.Scene {
     const friendBtn = makeButton(
       this,
       cx,
-      cy + 110,
+      cy + 112,
       260,
       40,
       friendLabel,
-      alreadyFriend ? 0x059669 : 0x0284c7,
+      alreadyFriend ? 0x65a30d : 0xd97706,
       '#ffffff',
       () => {
         if (!this.save.friends.some(f => f.name === this.opponentId)) {
           this.save.friends.push({ id: this.opponentId, name: this.opponentId, mmr: this.opponentMmr });
           writeSave(this.save);
           friendBtn.txt.setText(`FRIEND ADDED (${this.opponentId}) ✓`);
-          this.showFloatingEmote(`ADDED ${this.opponentId} TO FRIENDS!`, '#22c55e');
+          this.showFloatingEmote(`ADDED ${this.opponentId} TO FRIENDS!`, '#84cc16');
           if (this.channel && !this.isBot) {
             this.channel.send({
               type: 'broadcast',
@@ -2436,7 +2522,7 @@ class GameScene extends Phaser.Scene {
     friendBtn.txt.setDepth(31);
     friendBtn.zone.setDepth(32);
 
-    const exitModalBtn = makeButton(this, cx, cy + 164, 260, 40, 'EXIT TO MENU', 0x334155, '#f8fafc', () => {
+    const exitModalBtn = makeButton(this, cx, cy + 166, 260, 40, 'EXIT TO MENU', 0x991b1b, '#ffffff', () => {
       this.leaveMultiplayer();
       this.scene.start('MenuScene');
     }, '13px');
@@ -2721,7 +2807,6 @@ class GameScene extends Phaser.Scene {
 
     const cleared = fullRows.length;
     if (cleared > 0) {
-      // Trigger crisp white/gold row flash + particle burst
       this.flashingRows = [...fullRows];
       this.flashAlpha = 1;
       this.mascotBounce = 1;
@@ -2737,7 +2822,6 @@ class GameScene extends Phaser.Scene {
         this.time.delayedCall(450, () => p.destroy());
       });
 
-      // Collapse rows
       for (let i = fullRows.length - 1; i >= 0; i--) {
         this.board.splice(fullRows[i], 1);
       }
@@ -2750,7 +2834,6 @@ class GameScene extends Phaser.Scene {
       this.combo++;
       synth.sfxClear(this.combo);
 
-      // Console Arcade Scoring + Back-to-Back + All Clear
       const basePts = [0, 100, 300, 500, 800][cleared] || 800;
       const isQuad = cleared >= 4;
       const b2bMult = (isQuad && this.b2b) ? 1.5 : 1;
@@ -2910,7 +2993,6 @@ class GameScene extends Phaser.Scene {
     if (this.fogTimer > 0) this.fogTimer = Math.max(0, this.fogTimer - delta);
     if (this.invertTimer > 0) this.invertTimer = Math.max(0, this.invertTimer - delta);
 
-    // Update Console HUD Pods
     this.valAllClear.setText(`${this.allClears}`);
     this.valLines.setText(this.mode === 'campaign' && this.stage ? `${this.linesCleared}/${this.stage.goalLines}` : `${this.linesCleared}`);
     this.valLevel.setText(`${this.level}`);
@@ -2965,7 +3047,6 @@ class GameScene extends Phaser.Scene {
     const h = this.scale.height;
     this.bgGfx.clear();
 
-    // Deep cosmic navy gradient
     this.bgGfx.fillStyle(0x050814, 1).fillRect(0, 0, w, h);
     this.bgGfx.fillStyle(0x0b152c, 0.55).fillCircle(w * 0.5, h * 0.42, 220);
 
@@ -2991,30 +3072,26 @@ class GameScene extends Phaser.Scene {
   drawConsoleArcadeHUD() {
     this.uiGfx.clear();
 
-    const boardW = COLS * CELL; // 230
-    const boardH = ROWS * CELL; // 460
+    const boardW = COLS * CELL;
+    const boardH = ROWS * CELL;
     const holdBoxX = this.offsetX + 4;
     const nextBoxX = this.offsetX + 106;
 
-    // 1. Top HOLD Bezel Pod (Amber Gold)
     this.uiGfx.fillStyle(0xf59e0b, 1).fillRoundedRect(holdBoxX, 44, 92, 72, 10);
     this.uiGfx.lineStyle(2, 0xfef08a, 0.9).strokeRoundedRect(holdBoxX, 44, 92, 72, 10);
     this.uiGfx.fillStyle(0x090d16, 1).fillRoundedRect(holdBoxX + 6, 60, 80, 40, 6);
     this.drawMiniMatrix(holdBoxX + 6, 60, 80, 40, this.holdKey, 12);
 
-    // 2. Top NEXT Bezel Pod + 4-Piece Right-Side Queue Strip (Lime Green / Gold)
     const queueX = this.offsetX + boardW + 6;
     this.uiGfx.fillStyle(0x84cc16, 1).fillRoundedRect(nextBoxX, 44, 152, 72, 10);
     this.uiGfx.fillStyle(0x84cc16, 1).fillRoundedRect(queueX, 64, 46, 214, 10);
     this.uiGfx.lineStyle(2, 0xd9f99d, 0.9).strokeRoundedRect(nextBoxX, 44, 152, 72, 10);
     this.uiGfx.lineStyle(2, 0xd9f99d, 0.9).strokeRoundedRect(queueX, 64, 46, 214, 10);
 
-    // Primary NEXT slot
     const primaryNext = this.nextIsOmniDot ? 'DOT' : (this.nextQueue[0] || null);
     this.uiGfx.fillStyle(0x090d16, 1).fillRoundedRect(nextBoxX + 6, 60, 98, 46, 6);
     this.drawMiniMatrix(nextBoxX + 6, 60, 98, 46, primaryNext, 13);
 
-    // 4 Upcoming Queue Slots on Right
     for (let i = 0; i < 4; i++) {
       const slotY = 68 + i * 50;
       this.uiGfx.fillStyle(0x090d16, 1).fillRoundedRect(queueX + 4, slotY, 38, 44, 5);
@@ -3022,24 +3099,21 @@ class GameScene extends Phaser.Scene {
       this.drawMiniMatrix(queueX + 4, slotY, 38, 44, qKey, 8);
     }
 
-    // 3. Left Mascot Character Pod (Animated Chibi Avatar matching reference pic 3)
     const leftPodX = 32;
     const bounceY = Math.sin(this.animTime * 4) * 2 - this.mascotBounce * 12;
     this.uiGfx.fillStyle(0xf59e0b, 1).fillRoundedRect(leftPodX - 26, 200, 52, 56, 10);
     this.uiGfx.fillStyle(0xdc2626, 1).fillRoundedRect(leftPodX - 22, 204, 44, 48, 7);
     this.uiGfx.lineStyle(2, 0xfef08a, 0.9).strokeRoundedRect(leftPodX - 26, 200, 52, 56, 10);
 
-    // Chibi Avatar Character
     const avCol = Phaser.Display.Color.HexStringToColor(this.save.profile.avatarColor).color;
     const my = 216 + bounceY;
-    this.uiGfx.fillStyle(avCol, 1).fillRoundedRect(leftPodX - 10, my + 8, 20, 18, 6); // body
-    this.uiGfx.fillStyle(0xfde68a, 1).fillCircle(leftPodX, my, 12); // head
-    this.uiGfx.fillStyle(0x451a03, 1).fillRoundedRect(leftPodX - 12, my - 13, 24, 7, 3); // hair
+    this.uiGfx.fillStyle(avCol, 1).fillRoundedRect(leftPodX - 10, my + 8, 20, 18, 6);
+    this.uiGfx.fillStyle(0xfde68a, 1).fillCircle(leftPodX, my, 12);
+    this.uiGfx.fillStyle(0x451a03, 1).fillRoundedRect(leftPodX - 12, my - 13, 24, 7, 3);
     this.uiGfx.lineStyle(2, 0x0f172a, 1);
-    this.uiGfx.lineBetween(leftPodX - 6, my - 1, leftPodX - 2, my - 3); // happy left eye
-    this.uiGfx.lineBetween(leftPodX + 2, my - 3, leftPodX + 6, my - 1); // happy right eye
+    this.uiGfx.lineBetween(leftPodX - 6, my - 1, leftPodX - 2, my - 3);
+    this.uiGfx.lineBetween(leftPodX + 2, my - 3, leftPodX + 6, my - 1);
 
-    // 4. Left & Right Console Stat Pods
     this.drawConsolePod(leftPodX, 424, 58, 44, 0xf59e0b);
     this.drawConsolePod(leftPodX, 478, 58, 44, 0xf59e0b);
     this.drawConsolePod(leftPodX, 532, 58, 44, 0xf59e0b);
@@ -3049,12 +3123,10 @@ class GameScene extends Phaser.Scene {
     this.drawConsolePod(rightPodX, 478, 58, 44, 0xf97316);
     this.drawConsolePod(rightPodX, 532, 58, 44, 0xf97316);
 
-    // 5. Console Bezel Frame Around Main Board + Bottom Rivet Feet
     const frameColor = this.freezeTimer > 0 ? 0x38bdf8 : this.getEquippedColor('frame');
     this.uiGfx.lineStyle(5, shadeColor(frameColor, -30), 1).strokeRoundedRect(this.offsetX - 4, this.offsetY - 4, boardW + 8, boardH + 8, 6);
     this.uiGfx.lineStyle(2, 0xfef08a, 0.95).strokeRoundedRect(this.offsetX - 2, this.offsetY - 2, boardW + 4, boardH + 4, 4);
 
-    // Decorative bottom console feet matching reference image
     [this.offsetX + 34, this.offsetX + boardW / 2, this.offsetX + boardW - 34].forEach(fx => {
       this.uiGfx.fillStyle(0xf59e0b, 1).fillRect(fx - 12, this.offsetY + boardH + 3, 24, 7);
       this.uiGfx.fillStyle(0x38bdf8, 1).fillRect(fx - 4, this.offsetY + boardH + 4, 8, 4);
@@ -3064,7 +3136,6 @@ class GameScene extends Phaser.Scene {
   drawMiniMatrix(boxX: number, boxY: number, boxW: number, boxH: number, key: string | null, miniSize: number) {
     if (!key || !SHAPES[key]) return;
     const def = SHAPES[key];
-    // Trim empty rows/cols for centered bounding box inside pod
     let minR = 99, maxR = -1, minC = 99, maxC = -1;
     for (let r = 0; r < def.matrix.length; r++) {
       for (let c = 0; c < def.matrix[r].length; c++) {
@@ -3096,10 +3167,8 @@ class GameScene extends Phaser.Scene {
     const boardW = COLS * CELL;
     const boardH = ROWS * CELL;
 
-    // Deep dark well background
     this.boardGfx.fillStyle(0x070b14, 0.94).fillRect(this.offsetX, this.offsetY, boardW, boardH);
 
-    // Console "+" intersection grid crosshairs (matching reference pic 3)
     if (this.save.prefs.grid) {
       this.boardGfx.lineStyle(1, 0x334155, 0.55);
       for (let c = 1; c < COLS; c++) {
@@ -3112,7 +3181,6 @@ class GameScene extends Phaser.Scene {
       }
     }
 
-    // Locked blocks
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
         const cell = this.board[r][c];
@@ -3127,7 +3195,6 @@ class GameScene extends Phaser.Scene {
       }
     }
 
-    // Glowing Ghost Piece (Translucent fill + cyan neon perimeter outline matching pic 3)
     if (this.save.prefs.ghost) {
       let ghostY = this.currY;
       while (!this.collides(this.currX, ghostY + 1, this.currMatrix)) ghostY++;
@@ -3143,7 +3210,6 @@ class GameScene extends Phaser.Scene {
       }
     }
 
-    // Active falling piece
     const lockAlpha = this.lockDelayTimer > 0 ? 0.78 + Math.sin(this.lockDelayTimer * 0.025) * 0.22 : 1;
     for (let r = 0; r < this.currMatrix.length; r++) {
       for (let c = 0; c < this.currMatrix[r].length; c++) {
@@ -3151,7 +3217,6 @@ class GameScene extends Phaser.Scene {
       }
     }
 
-    // Line-clear flash overlay
     if (this.flashAlpha > 0 && this.flashingRows.length > 0) {
       this.boardGfx.fillStyle(0xffffff, this.flashAlpha * 0.85);
       for (const r of this.flashingRows) {
@@ -3159,13 +3224,11 @@ class GameScene extends Phaser.Scene {
       }
     }
 
-    // 1.0s Lock Adjustment Timer Bar
     if (this.lockDelayTimer > 0) {
       const pct = Math.max(0, 1 - this.lockDelayTimer / this.LOCK_DELAY_MS);
       this.boardGfx.fillStyle(0x00f0f0, 0.9).fillRect(this.offsetX, this.offsetY + boardH + 12, boardW * pct, 3);
     }
 
-    // Fog Power-Down
     if (this.fogTimer > 0) {
       this.boardGfx.fillStyle(0x0f172a, 0.96);
       this.boardGfx.fillRect(this.offsetX, this.offsetY + (ROWS - 6) * CELL, boardW, 6 * CELL);
