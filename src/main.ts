@@ -1,6 +1,6 @@
 import {
-  FriendEntry,
-  FriendRequest,
+  type FriendEntry,
+  type FriendRequest,
   WINDOW_FRAMES,
   AVATAR_FRAMES,
   drawRankCrestBadge,
