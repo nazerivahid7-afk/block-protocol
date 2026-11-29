@@ -993,105 +993,138 @@ class EmailLoginScene extends Phaser.Scene {
 // ==========================================
 class RegisterScene extends Phaser.Scene {
   backdrop!: LiveCyberBackdrop;
-  userDom!: HtmlInputBox;
-  emailDom!: HtmlInputBox;
-  passDom!: HtmlInputBox;
+  form!: ScreenFormOverlay;
+  statusTxt!: any;
 
   constructor() { super('RegisterScene'); }
 
   create() {
     const cx = this.scale.width / 2;
-    this.backdrop = new LiveCyberBackdrop(this, false);
+    this.backdrop = new LiveCyberBackdrop(this, true);
 
-    const card = this.add.graphics();
-    drawConsoleFrame(card, 22, 74, this.scale.width - 44, 480, 0x84cc16, 30, 14);
-
-    this.add.text(cx, 89, 'CREATE ACCOUNT', {
-      fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#ffffff', stroke: '#090d16', strokeThickness: 3
+    this.add.text(cx, 50, 'CREATE ACCOUNT', {
+      fontFamily: 'monospace', fontSize: '26px', fontStyle: 'bold', color: '#84cc16',
+      stroke: '#ffffff', strokeThickness: 2
     }).setOrigin(0.5);
 
-    this.add.text(42, 122, 'IN-GAME USERNAME', { fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#fef08a' });
-    this.userDom = new HtmlInputBox(this, 42, 140, this.scale.width - 84, 38, 'TETRA_KING', 'text');
+    const card = this.add.graphics();
+    drawConsoleFrame(card, 18, 92, this.scale.width - 36, 514, 0x84cc16, 30, 14);
 
-    this.add.text(42, 192, 'EMAIL ADDRESS', { fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#fef08a' });
-    this.emailDom = new HtmlInputBox(this, 42, 210, this.scale.width - 84, 38, 'player@email.com', 'email');
+    this.add.text(cx, 107, 'REGISTER YOUR COMPETITIVE PROFILE', {
+      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#ffffff', stroke: '#365314', strokeThickness: 2
+    }).setOrigin(0.5);
 
-    this.add.text(42, 262, 'PASSWORD (MIN 6 CHARS)', { fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#fef08a' });
-    this.passDom = new HtmlInputBox(this, 42, 280, this.scale.width - 84, 38, '••••••••', 'password');
+    this.add.text(42, 130, 'ARENA DISPLAY NAME', {
+      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#fef08a'
+    });
+    this.add.text(42, 202, 'EMAIL ADDRESS', {
+      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#fef08a'
+    });
+    this.add.text(42, 274, 'PASSWORD (MIN 6 CHARS)', {
+      fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#fef08a'
+    });
 
+    this.form = new ScreenFormOverlay(this);
+    this.form.addField('username', cx, 166, 276, 38, 'E.G. LOWKIN', 'text', 14);
+    this.form.addField('email', cx, 238, 276, 38, 'player@email.com', 'email', 64);
+    this.form.addField('password', cx, 310, 276, 38, '••••••••', 'password', 64);
+
+    // Locked Gender Selection (Male ♂ / Female ♀)
     let selectedGender: 'male' | 'female' = 'male';
     this.add.text(42, 344, 'GENDER (LOCKED AFTER SIGNUP)', {
       fontFamily: 'monospace', fontSize: '10px', fontStyle: 'bold', color: '#fef08a'
     });
 
-    const maleBtn = makeButton(this, 96, 376, 96, 30, '♂ MALE', 0x2563eb, '#ffffff', () => {
+    const maleBtn = makeButton(this, cx - 54, 376, 96, 30, '♂ MALE', 0x2563eb, '#ffffff', () => {
       selectedGender = 'male';
       maleBtn.g.setAlpha(1);
       femaleBtn.g.setAlpha(0.45);
     }, '11px');
 
-    const femaleBtn = makeButton(this, 210, 376, 96, 30, '♀ FEMALE', 0xdb2777, '#ffffff', () => {
+    const femaleBtn = makeButton(this, cx + 54, 376, 96, 30, '♀ FEMALE', 0xdb2777, '#ffffff', () => {
       selectedGender = 'female';
       femaleBtn.g.setAlpha(1);
       maleBtn.g.setAlpha(0.45);
     }, '11px');
     femaleBtn.g.setAlpha(0.45);
 
-    const statusTxt = this.add.text(cx, 412, '', {
-      fontFamily: 'monospace', fontSize: '10px', color: '#f87171', align: 'center', wordWrap: { width: 270 }
+    this.statusTxt = this.add.text(cx, 416, 'Fill all fields to create your cloud profile', {
+      fontFamily: 'monospace', fontSize: '11px', color: '#cbd5e1', align: 'center', wordWrap: { width: 280 }
     }).setOrigin(0.5);
 
     const submitRegister = async () => {
-      const rawName = this.userDom.getValue();
-      const username = rawName.replace(/[^a-zA-Z0-9_]/g, '').toUpperCase().substring(0, 14);
-      const email = this.emailDom.getValue();
-      const pass = this.passDom.getValue();
+      if (!sbClient) {
+        this.statusTxt.setText('Supabase client missing in index.html').setColor('#f43f5e');
+        return;
+      }
+      const rawName = this.form.getValue('username');
+      const email = this.form.getValue('email');
+      const password = this.form.getValue('password');
 
-      if (username.length < 3) { statusTxt.setText('Username must be at least 3 characters.'); return; }
-      if (!email.includes('@')) { statusTxt.setText('Enter a valid email address.'); return; }
-      if (pass.length < 6) { statusTxt.setText('Password must be at least 6 characters.'); return; }
-
-      statusTxt.setColor('#fef08a').setText('Creating account & syncing cloud profile...');
-
-      let userId = 'acct_' + Math.random().toString(36).substring(2, 10);
-      if (sbClient) {
-        const { data, error } = await sbClient.auth.signUp({ email, password: pass });
-        if (error) { statusTxt.setColor('#f87171').setText(error.message); return; }
-        if (data?.user?.id) userId = data.user.id;
+      if (!rawName || rawName.length < 2) {
+        this.statusTxt.setText('Display Name must be at least 2 characters.').setColor('#f43f5e');
+        return;
+      }
+      if (!email || !email.includes('@')) {
+        this.statusTxt.setText('Please enter a valid email address.').setColor('#f43f5e');
+        return;
+      }
+      if (!password || password.length < 6) {
+        this.statusTxt.setText('Password must be at least 6 characters.').setColor('#f43f5e');
+        return;
       }
 
-      const s = loadSave();
-      s.profile.id = userId;
-      s.profile.username = username;
-      s.profile.email = email;
-      s.profile.authMode = 'email';
-      s.profile.gender = selectedGender;
-      writeSave(s);
-      this.cleanupInputs();
-      this.scene.start('MenuScene');
+      const cleanHandle = rawName.replace(/[^a-zA-Z0-9_]/g, '').toUpperCase().substring(0, 14) || 'PLAYER';
+      this.statusTxt.setText('Creating your account...').setColor('#facc15');
+
+      const { data, error } = await sbClient.auth.signUp({
+        email,
+        password,
+        options: { emailRedirectTo: REDIRECT_URL }
+      });
+
+      if (error) {
+        this.statusTxt.setText(`Register Error: ${error.message}`).setColor('#f43f5e');
+        return;
+      }
+
+      if (data?.user) {
+        const s = loadSave();
+        s.profile.id = data.user.id;
+        s.profile.email = data.user.email || email;
+        s.profile.username = cleanHandle;
+        s.profile.authMode = 'email';
+        s.profile.gender = selectedGender;
+        writeSave(s);
+
+        if (data.session) {
+          this.form.destroy();
+          this.statusTxt.setText(`Registered! Welcome ${cleanHandle}`).setColor('#84cc16');
+          this.time.delayedCall(650, () => this.scene.start('MenuScene'));
+        } else {
+          this.statusTxt.setText('Check your email inbox to confirm, then tap Sign In!').setColor('#facc15');
+        }
+      }
     };
 
-    this.passDom.onEnter(submitRegister);
+    this.form.onEnter('password', submitRegister);
+    makeButton(this, cx, 464, 276, 48, 'REGISTER ACCOUNT', 0x7c3aed, '#ffffff', submitRegister, '14px');
 
-    makeButton(this, cx, 456, this.scale.width - 84, 46, 'REGISTER & ENTER GAME', 0x65a30d, '#ffffff', submitRegister, '12px');
-
-    makeButton(this, cx, 514, 160, 34, '< BACK', 0x334155, '#ffffff', () => {
-      this.cleanupInputs();
-      this.scene.start('LoginScene');
+    makeButton(this, cx, 526, 276, 38, 'ALREADY REGISTERED? SIGN IN >', 0xd97706, '#ffffff', () => {
+      this.form.destroy();
+      this.scene.start('EmailLoginScene');
     }, '11px');
-  }
 
-  cleanupInputs() {
-    this.userDom?.destroy();
-    this.emailDom?.destroy();
-    this.passDom?.destroy();
+    makeButton(this, cx, 636, 200, 42, '< BACK TO LOGIN', 0x991b1b, '#ffffff', () => {
+      this.form.destroy();
+      this.scene.start('LoginScene', { forceStay: true });
+    }, '13px');
   }
 
   update(_: number, delta: number) {
     this.backdrop.update(delta, this.scale.width, this.scale.height);
   }
 }
-
 // ==========================================
 // 2. CONSOLE ARCADE MAIN MENU SCENE
 // ==========================================
